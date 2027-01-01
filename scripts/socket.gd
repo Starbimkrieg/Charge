@@ -7,6 +7,12 @@ const WARM := Color(1.0, 0.62, 0.25)
 
 @export var charge_rate := 14.0
 
+## False for ports that take charge instead. Those never become the respawn point.
+var gives_power := true
+
+var _contacts := WARM
+var _contact_glow := 4.0
+
 var _light: OmniLight3D
 var _surge := 0.0
 
@@ -15,7 +21,7 @@ func _ready() -> void:
 	add_to_group("sockets")
 	_add_box(Vector3(0.9, 1.1, 0.06), Vector3.ZERO, Color(0.75, 0.72, 0.65), 0.0)
 	for x in [-0.15, 0.15]:
-		_add_box(Vector3(0.09, 0.3, 0.02), Vector3(x, 0, 0.035), WARM, 4.0)
+		_add_box(Vector3(0.09, 0.3, 0.02), Vector3(x, 0, 0.035), _contacts, _contact_glow)
 	_light = OmniLight3D.new()
 	_light.light_color = WARM
 	_light.omni_range = 6.0
@@ -30,6 +36,19 @@ func _process(delta: float) -> void:
 
 func surge() -> void:
 	_surge = 2.0
+
+
+## Runs every tick while the player is plugged in.
+func exchange(player: Player, dt: float) -> void:
+	player.stats.charge(charge_rate * dt)
+
+
+func plug_prompt() -> String:
+	return "Left click to plug in"
+
+
+func plugged_prompt() -> String:
+	return "Charging.  E to unplug"
 
 
 ## Where the plug head sits when plugged in.

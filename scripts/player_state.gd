@@ -5,6 +5,7 @@ extends Resource
 signal depleted
 signal part_hurt(part: BodyPart, amount: float)
 signal upgrade_unlocked(id: StringName)
+signal scrap_changed(amount: int)
 
 ## Broken legs and tail are patched up to this much when the robot wakes at a socket.
 const WAKE_MINIMUM := 30.0
@@ -54,6 +55,25 @@ func charge(amount: float) -> void:
 
 func battery_ratio() -> float:
 	return battery / max_battery
+
+
+# --- Scrap: placeholder until the scrap and repair loop replaces it -----------
+
+var scrap := 0
+
+
+func add_scrap(amount: int) -> void:
+	scrap += amount
+	scrap_changed.emit(scrap)
+
+
+## Takes nothing and returns false if there is not enough.
+func spend_scrap(amount: int) -> bool:
+	if scrap < amount:
+		return false
+	scrap -= amount
+	scrap_changed.emit(scrap)
+	return true
 
 
 # --- Damage ------------------------------------------------------------------
