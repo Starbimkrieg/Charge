@@ -15,6 +15,7 @@ Left click (hold) while hooked  pull
 Q (hold) while hooked  let out cable
 Space while swinging  let go with a hop
 R  back to your last save. Hold to start over
+`  testing mode: full repair and flying
 H  hide this        Esc  free the mouse"""
 
 @export var player: Player
@@ -156,6 +157,8 @@ func _prompt_text() -> String:
 	match player.mode:
 		Player.Mode.ASLEEP, Player.Mode.TUMBLING:
 			return ""
+		Player.Mode.FLYING:
+			return "Testing mode.  Space up, Shift down.  ` to switch off"
 	match tail.state:
 		Tail.State.CARRIED:
 			if player.aiming:

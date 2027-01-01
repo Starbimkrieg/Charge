@@ -165,6 +165,13 @@ func repair(id: StringName) -> bool:
 	return true
 
 
+## Testing mode: everything as good as new, for free.
+func repair_fully() -> void:
+	battery = max_battery
+	for id: StringName in parts:
+		parts[id].health = 100.0
+
+
 # --- Upgrades ----------------------------------------------------------------
 
 func has_upgrade(id: StringName) -> bool:
