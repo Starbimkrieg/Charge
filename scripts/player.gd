@@ -37,7 +37,10 @@ var aiming := false
 ## False while falling with the plug in hand: the legs are not ready for the landing.
 var braced := true
 var last_landing := {}
+## The socket in use, or the last one used.
 var socket: Socket
+## The last socket that gave power. The robot wakes up here.
+var home_socket: Socket
 var aim_target := Vector3.ZERO
 ## Set while a menu has the mouse. The world keeps running.
 var hands_off := false
@@ -56,6 +59,7 @@ var _head_from := Vector3.ZERO
 
 
 func _ready() -> void:
+	add_to_group("player")
 	stats = stats.duplicate() if stats else PlayerState.new()
 	stats.depleted.connect(_fall_asleep)
 	tail.player = self
@@ -86,7 +90,7 @@ func hand_point() -> Vector3:
 
 
 func is_charging() -> bool:
-	return tail.state == Tail.State.PLUGGED
+	return tail.state == Tail.State.PLUGGED and socket.gives_power
 
 
 ## Falling fast enough to get hurt, so it is time to brace.
@@ -103,9 +107,9 @@ func grip_point() -> Vector3:
 
 func _physics_process(dt: float) -> void:
 	_align()
-	if is_charging():
-		stats.charge(socket.charge_rate * dt)
-	elif mode != Mode.ASLEEP:
+	if tail.state == Tail.State.PLUGGED:
+		socket.exchange(self, dt)
+	if not is_charging() and mode != Mode.ASLEEP:
 		stats.spend(stats.idle_drain * stats.drain_factor() * dt)
 	_run_faults(dt)
 	aiming = mode == Mode.NORMAL and tail.state == Tail.State.CARRIED and not hands_off \
@@ -424,6 +428,8 @@ func _slam(dt: float) -> void:
 func _plug_in() -> void:
 	mode = Mode.NORMAL
 	_airborne = false
+	if socket.gives_power:
+		home_socket = socket
 	tail.plug_into(socket)
 	socket.surge()
 	camera.shake(0.45)
@@ -454,9 +460,10 @@ func _fall_asleep() -> void:
 
 
 func wake_at_socket() -> void:
-	if socket == null:
+	if home_socket == null:
 		get_tree().reload_current_scene()
 		return
+	socket = home_socket
 	velocity = Vector3.ZERO
 	global_position = socket.stand_point(up)
 	facing = -socket.global_basis.z

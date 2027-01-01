@@ -5,6 +5,7 @@ extends CanvasLayer
 const HELP := """Tab  body status
 WASD  move        Mouse  look        Space  jump
 E  lift the plug / put it down / let go
+F  trade
 Left click  throw, or slam into a nearby socket
 Right click (hold)  aim
 Left click (hold) while hooked  pull
@@ -93,6 +94,8 @@ func _process(delta: float) -> void:
 	_bar.value = charge * 100.0
 	_fill.bg_color = Color(0.9, 0.25, 0.15).lerp(Color(1.0, 0.72, 0.35), clampf(charge * 2.0, 0.0, 1.0))
 	_prompt.text = _prompt_text()
+	if _prompt.text == "" and not player.hands_off:
+		_prompt.text = _interact_text()
 	_dot.visible = player.aiming
 	var blur := 1.0 - player.stats.health(&"optics")
 	_optics.visible = blur > 0.01
@@ -112,17 +115,25 @@ func _prompt_text() -> String:
 			if player.aiming:
 				return reticle.result.capitalize()
 			if player.nearby_socket():
-				return "Left click to plug in"
+				return player.nearby_socket().plug_prompt()
 			return "Falling with the plug: throw it!" if not player.is_on_floor() else ""
 		Tail.State.HOOKED:
 			if tail.retract_left <= 0.0:
 				return "Winch is at its limit"
 			return "Hold left click to pull.  Space or E to let go"
 		Tail.State.PLUGGED:
-			return "Charging.  E to unplug"
+			return player.socket.plugged_prompt()
 		Tail.State.LOOSE:
 			return "E to pick it up" if tail.can_pick_up() else "Missed: %s.  E to reel in" % tail.last_result \
 					if tail.last_result not in ["", "catches"] else ""
+	return ""
+
+
+func _interact_text() -> String:
+	for thing in get_tree().get_nodes_in_group("interactable"):
+		var text: String = thing.interact_prompt(player)
+		if text:
+			return text
 	return ""
 
 
