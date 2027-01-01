@@ -1079,6 +1079,134 @@ func test_polisher_ignores_a_sleeping_robot() -> void:
 	check(not f.is_hostile() and p.stats.health(&"legs") == 1.0, "a dormant robot is no threat to it")
 
 
+func test_polisher_eats_the_cable() -> void:
+	# The plug lies across its way, and the robot is out of its sight behind it all.
+	var f := put_polisher(Vector3(17, 0, 15), Vector3(17, 0, 5))
+	await place(Vector3(20, 0.05, 9.2))
+	t.lift()
+	await steps(3)
+	t.throw_at(Vector3(16.9, 0, 9.2))
+	await until(func(): return t.state == Tail.State.LOOSE, 2.0)
+	f._round = 3
+	check(await until(func(): return t.jaws == f, 6.0), "eats a cable lying in its way")
+	check("caught" in level.get_node("Hud")._prompt.text, "and the screen says so: %s" % level.get_node("Hud")._prompt.text)
+	var away := p.global_position.distance_to(f.global_position)
+	await tap("jump")
+	check(t.jaws == f, "jumping does not get rid of it")
+	p.camera.face(p.global_position - f.global_position)
+	Input.action_press("move_forward")
+	check(await until(func(): return p.mode == Player.Mode.TUMBLING, 4.0), "drags the robot in from %.1f, however it runs" % away)
+	Input.action_release("move_forward")
+	check("Dragged" in p.stats.parts[&"legs"].history[0].what, "and hits it: %s" % p.stats.parts[&"legs"].history[0].what)
+	check(p.stats.health(&"tail") < 1.0 and not p.stats.is_cable_cut(), "the cable is chewed but whole")
+	check(t.jaws == null and await until(func(): return t.state == Tail.State.STOWED, 3.0), "and comes back out")
+
+
+func test_polisher_cable_can_be_torn_loose() -> void:
+	var f := put_polisher(Vector3(17, 0, 9), Vector3(17, 0, 0))
+	await place(Vector3(17, 0.05, 2.8))
+	t.swallow(f, f._mouth(), f.reel_speed)
+	f._enter(FloorPolisher.State.REEL)
+	for i in Tail.TUGS:
+		await tap("plug")
+	check(t.jaws == null, "a few quick pulls tear the cable loose")
+	check(p.mode == Player.Mode.NORMAL and p.stats.health(&"legs") == 1.0, "before it can hit")
+	check(p.stats.health(&"tail") < 1.0, "at a price (%d%%)" % roundi(p.stats.health(&"tail") * 100))
+	check(f.is_hostile(), "and it is not pleased")
+	check(await until(func(): return t.state == Tail.State.STOWED, 2.0), "the plug comes home")
+
+
+func test_polisher_cutting_the_cable_frees_the_robot() -> void:
+	var f := put_polisher(Vector3(17, 0, 9), Vector3(17, 0, 0))
+	await place(Vector3(17, 0.05, 2.8))
+	t.swallow(f, f._mouth(), f.reel_speed)
+	f._enter(FloorPolisher.State.REEL)
+	await steps(5)
+	p.stats.parts[&"tail"].health = 0.0
+	await steps(5)
+	check(t.state == Tail.State.CUT and t.jaws == null and f.state != FloorPolisher.State.REEL, "a cut cable ends it")
+
+
+func test_polisher_can_snap_a_frayed_cable() -> void:
+	var f := put_polisher(Vector3(17, 0, 9), Vector3(17, 0, 0))
+	await place(Vector3(17, 0.05, 2.8))
+	p.stats.parts[&"tail"].health = 1.0
+	t.swallow(f, f._mouth(), f.reel_speed)
+	f._enter(FloorPolisher.State.REEL)
+	check(await until(func(): return t.state == Tail.State.CUT, 2.0), "a frayed cable snaps in its grip")
+	check(p.mode == Player.Mode.NORMAL, "before the robot is hit")
+
+
+func test_polisher_chokes_on_a_block() -> void:
+	var f := put_polisher(Vector3(17, 0, 13), Vector3(17, 0, 0))
+	f._round = 3
+	var block: Prop = level.get_node("PolisherDen/BlockByTheTin")
+	block.global_position = Vector3(17, 0.37, 10)
+	check(await until(func(): return f.state == FloorPolisher.State.STUNNED, 4.0), "a block under its brushes knocks it out")
+	check(not block.visible, "the block is gone")
+	await seconds(f.jam_time - 0.5)
+	check(f.state == FloorPolisher.State.STUNNED, "for a few seconds")
+	check(await until(func(): return f.state != FloorPolisher.State.STUNNED, 1.0), "then it starts up again")
+	block._gone = 0.1
+	check(await until(func(): return block.visible, 1.0) and block.global_position.distance_to(Vector3(14.6, 0.37, 10.6)) < 0.3, "another block turns up where it was")
+
+
+func test_polisher_block_dragged_by_the_tail() -> void:
+	# The way to do it in play: hook a block and pull it across while being chased.
+	var f := put_polisher(Vector3(17, 0, 13.5), Vector3(17, 0, 0))
+	await place(Vector3(17, 0.05, 4))
+	var block: Prop = level.get_node("PolisherDen/BlockByTheTin")
+	block.global_position = Vector3(17, 0.37, 8.5)
+	await steps(10)
+	t.lift()
+	await steps(3)
+	t.throw_at(block.global_position)
+	await until(func(): return t.state != Tail.State.FLYING, 2.0)
+	check(t.hook_body == block, "hooks the block (%s)" % t.last_result)
+	f._rush_wait = 9.0
+	f._notice()
+	f._rush_wait = 9.0
+	check(await until(func(): return f.state == FloorPolisher.State.STUNNED, 5.0), "the polisher runs into it and jams")
+	check(t.hook_body == null and p.stats.health(&"legs") == 1.0, "the plug lets go and the robot is fine")
+
+
+func test_polisher_handle_is_easy_to_hook() -> void:
+	var f := polisher()
+	var caught := 0
+	var tries := 0
+	# From behind and the sides, aiming a bit off on purpose.
+	for from in [Vector3(0, 0, 4.5), Vector3(3, 0, 3.5), Vector3(-3, 0, 3.5), Vector3(3.8, 0, 1.2)]:
+		for off in [Vector3.ZERO, Vector3(0, 0.35, 0), Vector3(0, -0.35, 0), Vector3(0.6, 0, 0), Vector3(-0.6, 0, 0)]:
+			put_polisher(Vector3(17, 0, 8), Vector3(17, 0, 0))
+			f._mercy = 99.0
+			f._enter(FloorPolisher.State.STUNNED)
+			f._out_for = 99.0
+			p.global_position = f.to_global(from) + Vector3.UP * 0.05
+			p.velocity = Vector3.ZERO
+			t.stow()
+			await steps(4)
+			t.lift()
+			await steps(3)
+			t.throw_at(f.to_global(Vector3(0, 2.5, 1.2) + off))
+			await until(func(): return t.state != Tail.State.FLYING, 2.0)
+			tries += 1
+			caught += int(t.state == Tail.State.HOOKED)
+	check(caught >= tries - 2, "%d of %d rough throws catch" % [caught, tries])
+	# Towed along behind it.
+	put_polisher(Vector3(17, 0, 8), Vector3(17, 0, 0))
+	await place(Vector3(17, 0.05, 13))
+	f._mercy = 99.0
+	t.lift()
+	await steps(3)
+	t.throw_at(f.to_global(Vector3(0, 2.5, 1.2)))
+	await until(func(): return t.state != Tail.State.FLYING, 2.0)
+	var z := p.global_position.z
+	f._round = 4
+	await seconds(3.0)
+	check(z - p.global_position.z > 2.0, "and it tows the robot along (%.1f)" % (z - p.global_position.z))
+	check(t.state == Tail.State.HOOKED and t.jaws == null, "without eating that cable")
+
+
 # --- The whole route ---------------------------------------------------------
 
 func hook_and_climb(target: Vector3, height: float) -> void:

@@ -33,6 +33,9 @@ const LOST_LENGTH := 1.6
 const STRAIN := 4.0
 ## Seconds between sparks and noises while something wears the cable.
 const WEAR_PULSE := 0.25
+## Pulls it takes to tear the cable out of a machine, and what each one costs the cable.
+const TUGS := 5
+const TUG_DAMAGE := 3.0
 
 var player: Player
 var stats: PlayerState
@@ -49,6 +52,9 @@ var winching := false
 ## True while hooked with the pull button held, even if the winch has nothing left to give.
 var pulling := false
 var hook_body: Node3D
+## The machine that has swallowed the plug and is winding the cable in, if any. The state is then
+## HOOKED, but the robot cannot let go: it has to tear the cable loose, or the machine has to stop.
+var jaws: Node3D
 var last_result := ""
 ## How much more the winch can pull in before it reaches its limit.
 var retract_left := 0.0
@@ -68,6 +74,8 @@ var _head_stuck := false
 var _sparks: CPUParticles3D
 var _was := PackedVector3Array()
 var _next_pulse := 0.0
+var _jaw_speed := 0.0
+var _tugs := 0
 
 
 func _ready() -> void:
@@ -91,6 +99,11 @@ func _ready() -> void:
 ## True while something other than the robot is holding the plug.
 func is_anchored() -> bool:
 	return state == State.HOOKED or state == State.PLUGGED
+
+
+## Where the cable really lies, from the robot to the plug.
+func cable_points() -> PackedVector3Array:
+	return _cable.points
 
 
 ## The most cable that can be out right now.
@@ -137,6 +150,36 @@ func release() -> void:
 	length = path.length()
 
 
+## A machine has got hold of the cable. It swallows the plug, wherever that was, and winds the
+## robot in at this speed until it lets go with release().
+func swallow(by: Node3D, at: Vector3, speed: float) -> void:
+	if state == State.CUT:
+		return
+	_set_state(State.HOOKED)
+	jaws = by
+	hook_body = by
+	head_pos = at
+	head_vel = Vector3.ZERO
+	_hook_local = by.global_transform.affine_inverse() * at
+	head_dir = (at - player.attach_point()).normalized()
+	retract_left = 0.0
+	_jaw_speed = speed
+	_tugs = 0
+	path.reset(at, player.attach_point())
+	length = path.length()
+	_cable.reset(PackedVector3Array([player.cable_root(), at]))
+
+
+## One hard pull on a swallowed cable. Enough of them tear it loose, a little worse for wear.
+func tug() -> void:
+	_tugs += 1
+	stats.hurt(&"tail", TUG_DAMAGE, &"cut", "Torn out of a machine", _tugs > 1)
+	_spark(head_pos)
+	Sfx.play("creak")
+	if _tugs >= TUGS and not stats.is_cable_cut():
+		release()
+
+
 ## Drops the plug out of the robot's hands.
 func drop() -> void:
 	_set_state(State.LOOSE)
@@ -164,6 +207,7 @@ func _set_state(to: State) -> void:
 	winching = false
 	taut = false
 	pulling = false
+	jaws = null
 	_lost_cable.visible = state == State.CUT
 
 
@@ -440,7 +484,9 @@ func _hold(dt: float, pull: bool, let_out: bool) -> void:
 		head_pos = hook_body.global_transform * _hook_local
 	_trace()
 	var used := path.length()
-	if let_out:
+	if jaws:
+		length = maxf(minf(length, used) - _jaw_speed * dt, MIN_LENGTH)
+	elif let_out:
 		var more := maxf(0.0, minf(LET_OUT_SPEED * dt, max_length() - length))
 		length += more
 		if state == State.HOOKED:
@@ -522,7 +568,7 @@ func _wear(dt: float) -> void:
 			if at < 0 or stats.is_cable_cut():
 				continue
 			_cable_hurt(hazard.cable_damage(dt, _slid(at), taut), hazard.kind, hazard.what, at)
-		if stats.is_frayed() and taut and (winching or not player.is_on_floor()):
+		if stats.is_frayed() and taut and (jaws or winching or not player.is_on_floor()):
 			_cable_hurt(STRAIN * dt, &"cut", "Strained while frayed", _cable.wear_at)
 	_was = _cable.points.duplicate()
 	_cable.wear = 1.0 - tail_part.ratio()

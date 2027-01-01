@@ -2,12 +2,16 @@ class_name FloorPolisher
 extends CharacterBody3D
 ## A floor polisher that still does its rounds and guards its dock. It cannot be fought.
 ## Hide: it only knows what it sees, hears or bumps into. Outrun: healthy legs are faster, a
-## carried plug is not. Outwit: step aside when it rushes and it stuns itself on whatever is behind.
+## carried plug is not. Outwit: step aside when it rushes and it stuns itself on whatever is behind,
+## or get a loose block under its brushes, which jams it.
+## Its brushes also eat any cable they pass over, and wind the robot in.
 ## Its origin is on the floor and its local -Z is the front.
 
 signal noticed
 signal struck(player: Player)
 signal stunned
+signal ate_cable
+signal jammed(block: Prop)
 signal gave_up
 
 enum State {
@@ -18,12 +22,15 @@ enum State {
 	WINDUP, ## Revving up. The warning before a rush.
 	RUSH, ## A straight dash it cannot steer.
 	STUNNED,
+	REEL, ## Has the cable in its brushes, and winds the robot in.
 	SETTLE, ## Just hit the robot, and lets it get away.
 }
 
 const RADIUS := 1.6
 const HEIGHT := 1.9
 const CELL := 0.5
+## Blocks longer than this on any side do not fit under it.
+const BIGGEST_BITE := 1.25
 const CALM := Color(1.0, 0.72, 0.35)
 const WARY := Color(1.0, 0.95, 0.7)
 const ANGRY := Color(1.0, 0.16, 0.08)
@@ -48,6 +55,16 @@ const ANGRY := Color(1.0, 0.16, 0.08)
 @export var bump_damage := 8.0
 @export var rush_damage := 15.0
 @export var stun_time := 3.5
+
+@export_group("Brushes")
+## How fast it winds in a cable it has caught.
+@export var reel_speed := 4.0
+## Damage to the cable on top of the hit at the end.
+@export var chew_damage := 10.0
+## Gives up winding after this long, if the robot is stuck behind something.
+@export var reel_time := 5.0
+## How long a block under the brushes knocks it out.
+@export var jam_time := 5.0
 
 @export_group("Territory")
 ## The floor it looks after: x and z, measured around the parent node.
@@ -77,7 +94,9 @@ var _unseen := 0.0
 var _stuck := 0.0
 var _ridden := 0.0
 var _heard_plug := false
+var _out_for := 0.0
 
+var _block_sense: ShapeCast3D
 var _housing: Node3D
 var _brush: Node3D
 var _eye: StandardMaterial3D
@@ -103,6 +122,8 @@ func _physics_process(dt: float) -> void:
 		if _player == null:
 			return
 		_player.landed.connect(_on_player_landed)
+		# The handle is for the plug to catch, not for the robot to bump its head on.
+		_player.add_collision_exception_with($Handle)
 	_time += dt
 	_mercy = maxf(_mercy - dt, 0.0)
 	_rush_wait = maxf(_rush_wait - dt, 0.0)
@@ -126,18 +147,22 @@ func _physics_process(dt: float) -> void:
 			_rush(dt)
 		State.STUNNED:
 			_brake(dt, 20.0)
-			if _time > stun_time:
+			if _time > _out_for:
 				_enter(State.SEARCH)
+		State.REEL:
+			_reel(dt)
 		State.SETTLE:
 			_brake(dt, 14.0)
 			if _time > 1.2:
 				_go_home()
+	_check_block()
+	_check_cable()
 	_check_contact()
 	_check_rider(dt)
 
 
 func is_hostile() -> bool:
-	return state in [State.CHASE, State.WINDUP, State.RUSH]
+	return state in [State.CHASE, State.WINDUP, State.RUSH, State.REEL]
 
 
 func _enter(to: State) -> void:
@@ -191,7 +216,7 @@ func _in_beat(at: Vector3, extra := 0.0) -> bool:
 
 
 func _watch(dt: float) -> void:
-	if state in [State.STUNNED, State.SETTLE, State.WINDUP, State.RUSH]:
+	if state in [State.STUNNED, State.SETTLE, State.WINDUP, State.RUSH, State.REEL]:
 		return
 	var seen := _mercy <= 0.0 and can_see(_player)
 	if state == State.CHASE:
@@ -314,10 +339,7 @@ func _rush(dt: float) -> void:
 	speed = rush_speed if _time < 0.9 else move_toward(speed, 0.0, 16.0 * dt)
 	var hit := _roll(dt)
 	if hit and hit.get_normal().dot(_front()) < -0.5 and speed > 5.0:
-		speed = 0.0
-		Sfx.play("thud")
-		_enter(State.STUNNED)
-		stunned.emit()
+		_knock_out(stun_time)
 		if global_position.distance_to(_player.global_position) < 9.0:
 			_player.camera.shake(0.4)
 	elif speed < 1.0 or not _in_beat(global_position, leash):
@@ -325,6 +347,15 @@ func _rush(dt: float) -> void:
 		_rush_wait = 2.5
 		_unseen = 0.0
 		_enter(State.CHASE)
+
+
+func _knock_out(time: float) -> void:
+	speed = 0.0
+	_out_for = time
+	_let_go_of_cable()
+	Sfx.play("thud")
+	_enter(State.STUNNED)
+	stunned.emit()
 
 
 func _go_home() -> void:
@@ -336,7 +367,7 @@ func _go_home() -> void:
 # --- Touching the robot ------------------------------------------------------
 
 func _check_contact() -> void:
-	if not state in [State.CHASE, State.RUSH] or _player.mode in [Player.Mode.ASLEEP, Player.Mode.TUMBLING]:
+	if not state in [State.CHASE, State.RUSH, State.REEL] or _player.mode in [Player.Mode.ASLEEP, Player.Mode.TUMBLING]:
 		return
 	var to := _player.global_position - global_position
 	var height := to.y
@@ -347,11 +378,15 @@ func _check_contact() -> void:
 	if not _clear(global_position + Vector3.UP * 0.5, _player.attach_point()):
 		return
 	# Only when driving at it. Running into its side is harmless.
-	if speed < 1.0 or to.normalized().dot(_front()) < 0.3:
+	var reeling := state == State.REEL
+	if not reeling and (speed < 1.0 or to.normalized().dot(_front()) < 0.3):
 		return
 	var rushing := state == State.RUSH
 	var damage := rush_damage if rushing else bump_damage
-	var what := "Rammed by a floor polisher" if rushing else "Run over by a floor polisher"
+	var what := "Rammed by a floor polisher" if rushing else "Dragged into a floor polisher" if reeling \
+			else "Run over by a floor polisher"
+	if reeling:
+		_player.stats.hurt(&"tail", chew_damage, &"cut", "Chewed by a floor polisher")
 	_player.stats.hurt(&"legs", damage, &"impact", what)
 	_player.stats.hurt(&"hull", damage * 0.5, &"impact", what)
 	_player.knock_over(to.normalized() * (9.0 if rushing else 6.0) + Vector3.UP * 4.0)
@@ -362,6 +397,67 @@ func _check_contact() -> void:
 	suspicion = 0.0
 	_enter(State.SETTLE)
 	struck.emit(_player)
+
+
+# --- Brushes -----------------------------------------------------------------
+
+## Just inside the front of the skirt, where things get pulled under.
+func _mouth() -> Vector3:
+	return global_position + _front() * 1.2 + Vector3.UP * 0.15
+
+
+## Any cable on the floor under the front half gets eaten, noticed or not. Not in a rush: then it
+## is too fast to get hold of anything, so stepping aside stays safe.
+func _check_cable() -> void:
+	var tail := _player.tail
+	if not state in [State.PATROL, State.SEARCH, State.CHASE] or speed < 0.5 or _mercy > 0.0 \
+			or _player.mode != Player.Mode.NORMAL or tail.state == Tail.State.CUT or tail.hook_body == self:
+		return
+	for at in tail.cable_points():
+		var off := at - global_position
+		if off.y < 0.4 and Vector2(off.x, off.z).length() < 1.4 and off.dot(_front()) > 0.2:
+			tail.swallow(self, _mouth(), reel_speed)
+			Sfx.play("rev")
+			suspicion = 1.0
+			_enter(State.REEL)
+			ate_cable.emit()
+			return
+
+
+func _reel(dt: float) -> void:
+	_brake(dt, 14.0)
+	_turn_to(_player.global_position - global_position, dt, turn_speed)
+	if _player.tail.jaws != self:
+		# Torn loose or cut. It saw who did that.
+		_rush_wait = 1.5
+		_unseen = 0.0
+		_enter(State.CHASE)
+	elif _time > reel_time or _player.mode == Player.Mode.ASLEEP:
+		_let_go_of_cable()
+		_mercy = 3.0
+		_go_home()
+
+
+func _let_go_of_cable() -> void:
+	if _player.tail.jaws == self:
+		_player.tail.release()
+
+
+## A loose block at the brushes goes in, and does not agree with it.
+func _check_block() -> void:
+	if state in [State.DOCKED, State.STUNNED, State.WINDUP] or (speed < 0.5 and state != State.REEL):
+		return
+	for i in _block_sense.get_collision_count():
+		var block := _block_sense.get_collider(i) as Prop
+		if block == null or block.size[block.size.max_axis_index()] > BIGGEST_BITE:
+			continue
+		if _player.tail.hook_body == block:
+			_player.tail.release()
+		block.be_eaten()
+		_knock_out(jam_time)
+		Sfx.play("snap")
+		jammed.emit(block)
+		return
 
 
 ## Nobody rides the polisher: it shakes them off.
@@ -535,6 +631,9 @@ func _process(delta: float) -> void:
 			level = 0.45 + 0.1 * sin(_time * 2.0)
 		State.CHASE, State.RUSH:
 			color = ANGRY
+		State.REEL:
+			color = ANGRY
+			wobble = Vector3(randf_range(-0.03, 0.03), 0, randf_range(-0.03, 0.03))
 		State.WINDUP:
 			color = ANGRY
 			level = 1.6 if fmod(_time, 0.14) < 0.07 else 0.4
@@ -551,7 +650,7 @@ func _process(delta: float) -> void:
 	var spin := 0.0 if state == State.STUNNED else 30.0 if is_hostile() else 2.0 if state == State.DOCKED else 9.0
 	_brush.rotate_y(spin * delta)
 	_hum.pitch_scale = lerpf(_hum.pitch_scale, 0.35 if state in [State.DOCKED, State.STUNNED] \
-			else 2.2 if state == State.WINDUP else 0.8 + speed * 0.14, 1.0 - exp(-6.0 * delta))
+			else 2.2 if state == State.WINDUP else 1.7 if state == State.REEL else 0.8 + speed * 0.14, 1.0 - exp(-6.0 * delta))
 
 
 ## Greybox machine: brush skirt, wide body, motor housing, a visor and a folded handle.
@@ -563,6 +662,16 @@ func _build() -> void:
 	shape.shape = body
 	shape.position.y = HEIGHT * 0.5 + 0.05
 	add_child(shape)
+
+	_block_sense = ShapeCast3D.new()
+	var bite := BoxShape3D.new()
+	bite.size = Vector3(2.2, 0.5, 0.5)
+	_block_sense.shape = bite
+	_block_sense.position = Vector3(0, 0.35, -1.5)
+	_block_sense.target_position = Vector3.ZERO
+	_block_sense.collision_mask = Tail.PROPS
+	_block_sense.add_exception(self)
+	add_child(_block_sense)
 
 	_brush = Node3D.new()
 	add_child(_brush)
@@ -578,10 +687,21 @@ func _build() -> void:
 	_disc(_housing, RADIUS + 0.02, 0.14, 0.42, Color(0.1, 0.1, 0.11))
 	_disc(_housing, 1.25, 0.5, 1.3, Color(0.35, 0.37, 0.38))
 	_disc(_housing, 1.1, 0.34, 1.72, Color(0.28, 0.3, 0.31))
-	# The handle a cleaner used to hold, folded down for good.
-	for x in [-0.45, 0.45]:
-		_box(_housing, Vector3(0.1, 0.1, 1.9), Vector3(x, 1.94, 0.6), Color(0.16, 0.16, 0.17))
-	_box(_housing, Vector3(1.1, 0.14, 0.14), Vector3(0, 1.94, 1.55), Color(0.16, 0.16, 0.17))
+	# The handle a cleaner used to hold. Bare metal like every other bar the plug can catch.
+	var metal := Color(0.6, 0.62, 0.64)
+	for x in [-0.75, 0.75]:
+		_box(_housing, Vector3(0.14, 1.0, 0.14), Vector3(x, 2.3, 1.15), metal).rotation.x = 0.3
+	_box(_housing, Vector3(1.7, 0.2, 0.2), Vector3(0, 2.75, 1.29), metal)
+	# What the plug feels is a good deal bigger than what you see, because it is a moving target.
+	var grab := GreyBlock.new()
+	grab.name = "Handle"
+	grab.size = Vector3(1.9, 1.2, 0.7)
+	grab.hook = GreyBlock.Hook.ALWAYS
+	grab.collision_layer = Tail.PROPS
+	grab.collision_mask = 0
+	grab.position = Vector3(0, 2.4, 1.2)
+	add_child(grab)
+	grab._mesh.visible = false
 	_box(_housing, Vector3(1.5, 0.42, 0.5), Vector3(0, 1.28, -1.15), Color(0.08, 0.08, 0.09))
 	_eye = StandardMaterial3D.new()
 	_eye.emission_enabled = true
