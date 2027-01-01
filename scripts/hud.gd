@@ -33,6 +33,7 @@ var _fill := StyleBoxFlat.new()
 var _info_time := 0.0
 var _scrap := Label.new()
 var _had_scrap := 0
+var _body := RobotDiagram.new()
 ## Seconds R has been held, or below zero when it is not down.
 var _restart := -1.0
 var _news_time := 0.0
@@ -75,6 +76,10 @@ func _ready() -> void:
 	_help.text = HELP
 	_style(_scrap, 18, Control.PRESET_TOP_LEFT, Vector2(28, 54))
 	_scrap.grow_vertical = Control.GROW_DIRECTION_END
+	_body.small = true
+	_body.stats = player.stats
+	_body.position = Vector2(28, 88)
+	add_child(_body)
 	player.landed.connect(_on_landed)
 	player.tail.cable_worn.connect(say)
 	player.stats.scrap_changed.connect(_on_scrap_changed)

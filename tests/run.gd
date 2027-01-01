@@ -737,6 +737,40 @@ func test_status_screen() -> void:
 	check(not screen.visible and not p.hands_off, "Tab closes it")
 
 
+func test_body_display() -> void:
+	await place(Vector3(0, 0.05, 4))
+	var body: RobotDiagram = level.get_node("Hud")._body
+	check(body.is_visible_in_tree() and not level.get_node("StatusScreen").visible, "the body shows without pressing Tab")
+	await seconds(1.0)
+	check(body.flash(&"legs") == 0.0, "nothing flashes while nothing hurts")
+	p.stats.hurt(&"legs", 10.0, &"impact", "test")
+	check(body.flash(&"legs") > 0.9, "a hurt part flashes at once")
+	check(body.flash(&"hull") == 0.0, "and only that part")
+	await seconds(1.2)
+	check(body.flash(&"legs") == 0.0, "then it stops")
+	var peaks := 0
+	var rising := false
+	var last := 0.0
+	var lowest := 1.0
+	for i in 240:
+		p.stats.hurt(&"hull", 0.02, &"heat", "test", true)
+		await get_tree().physics_frame
+		var now := body.flash(&"hull")
+		lowest = minf(lowest, now)
+		if rising and now < last:
+			peaks += 1
+		rising = now > last
+		last = now
+	check(peaks in [3, 4, 5] and lowest > 0.1, "lasting damage pulses slowly, without going out (%d in 2 s)" % peaks)
+	p.stats.parts[&"legs"].health = 100.0
+	check(RobotDiagram.wear(p.stats.health(&"legs")) == RobotDiagram.Wear.FINE, "a healthy part looks whole")
+	for step in [[59.0, RobotDiagram.Wear.DAMAGED], [29.0, RobotDiagram.Wear.FAILING], [0.0, RobotDiagram.Wear.RUINED]]:
+		p.stats.parts[&"legs"].health = step[0]
+		check(RobotDiagram.wear(p.stats.health(&"legs")) == step[1], "looks worse at %d%%" % step[0])
+	p.stats.repair_fully()
+	check(RobotDiagram.wear(p.stats.health(&"legs")) == RobotDiagram.Wear.FINE, "and whole again once repaired")
+
+
 func test_mid_fall_throw() -> void:
 	await place(Vector3(7.5, 0.05, -6))
 	p.global_position.y = 10.0
