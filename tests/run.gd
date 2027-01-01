@@ -406,6 +406,71 @@ func rope_buried() -> int:
 	return bad
 
 
+func test_tail_trails_behind() -> void:
+	for turn: String in ["move_left", "move_right", "move_back"]:
+		await place(Vector3(0, 0.05, 6))
+		Input.action_press("move_forward")
+		await seconds(1.0)
+		var off := t.head_pos - p.global_position
+		check(off.dot(p.facing) < -1.0 and off.y < 0.1, "plug drags on the floor behind")
+		Input.action_release("move_forward")
+		Input.action_press(turn)
+		var fastest := 0.0
+		var ahead := -INF
+		var highest := 0.0
+		for i in 90:
+			var was := t.head_pos
+			await get_tree().physics_frame
+			off = t.head_pos - p.global_position
+			fastest = maxf(fastest, was.distance_to(t.head_pos) * 60.0)
+			ahead = maxf(ahead, off.dot(p.facing))
+			highest = maxf(highest, off.y)
+		check(fastest < 12.0 and highest < 0.3, "%s does not whip it (%.1f per second, %.2f high)" % [turn, fastest, highest])
+		if turn != "move_back": # Turning right round does leave it in front until it is dragged past.
+			check(ahead < 0.0, "nor bring it round in front (%.2f)" % ahead)
+		Input.action_release(turn)
+		await seconds(1.0)
+		await _check_still("stowed")
+	await place(Vector3(0, 0.05, 6))
+	Input.action_press("move_left")
+	await seconds(0.5)
+	await tap("jump")
+	var fastest := 0.0
+	for i in 120:
+		var was := t.head_pos
+		await get_tree().physics_frame
+		fastest = maxf(fastest, was.distance_to(t.head_pos) * 60.0)
+	Input.action_release("move_left")
+	check(fastest < 18.0, "nor does a jump (%.1f per second)" % fastest)
+
+
+func test_cable_lies_still() -> void:
+	await tap("move_back")
+	await seconds(2.0)
+	await _check_still("plugged in")
+	await place(Vector3(0, 0.05, 5))
+	await tap("plug")
+	await seconds(2.0)
+	await _check_still("carried")
+	t.drop()
+	await seconds(2.0)
+	await _check_still("dropped")
+
+
+## Nothing of the cable or plug may move or turn while the robot stands still.
+func _check_still(what: String) -> void:
+	var points := t._cable.points.duplicate()
+	var turned := t._head.global_basis.get_rotation_quaternion()
+	var most := 0.0
+	var spin := 0.0
+	for i in 120:
+		await get_tree().physics_frame
+		for k in points.size():
+			most = maxf(most, points[k].distance_to(t._cable.points[k]))
+		spin = maxf(spin, turned.angle_to(t._head.global_basis.get_rotation_quaternion()))
+	check(most < 0.02 and spin < 0.05, "%s cable lies still when the robot does (%.3f, %.3f)" % [what, most, spin])
+
+
 func test_cable_wraps_and_unwraps() -> void:
 	# Hook the island rim, then walk around the island's corner.
 	await place(Vector3(13.5, 0.05, 0.5))

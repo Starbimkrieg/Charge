@@ -465,7 +465,9 @@ func _update_visuals(dt: float) -> void:
 		State.STOWED:
 			_cable.simulate(PackedVector3Array([player.cable_root()]), STOWED_LENGTH, g, true, dt)
 			var end := _cable.points[Cable.COUNT - 1]
-			head_dir = (end - _cable.points[Cable.COUNT - 4]).normalized()
+			var along := end - _cable.points[Cable.COUNT - 4]
+			if along.length() > 0.05: # Bunched up, the cable has no direction to speak of.
+				head_dir = along.normalized()
 			head_pos = end
 		State.CARRIED:
 			_cable.simulate(PackedVector3Array([player.cable_root(), head_pos]), CARRIED_LENGTH, g, false, dt)
@@ -480,7 +482,9 @@ func _update_visuals(dt: float) -> void:
 			_cable.simulate(line, used + slack, g, false, dt)
 	_head.global_position = head_pos
 	if head_dir.length_squared() > 0.5:
-		var side := Vector3.UP if absf(head_dir.y) < 0.95 else Vector3.RIGHT
+		var side := player.up
+		if absf(head_dir.dot(side)) > 0.95:
+			side = Vector3.RIGHT if absf(head_dir.x) < 0.8 else Vector3.BACK
 		var want := Basis.looking_at(head_dir, side)
 		_head.global_basis = _head.global_basis.orthonormalized().slerp(want, 1.0 - exp(-25.0 * dt))
 
