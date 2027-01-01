@@ -7,16 +7,30 @@ const RADIUS := 0.045
 const SIDES := 6
 const SUBSTEPS := 2
 const ITERATIONS := 9
+## How much further apart points lying on something may get before the pull overcomes their grip.
+const GRIP := 0.004
+## Dragged cable in the air sinks at least this fast, so it trails on the floor at a run.
+const SINK_SPEED := 2.0
+## A slack cable whose ends stay put settles over this many seconds, then lies still.
+const SETTLE_TIME := 1.0
 
 var points := PackedVector3Array()
 ## Last spot known to be outside solid things, per point. Points can never cross a wall,
 ## because each one is always traced from here.
 var _safe := PackedVector3Array()
 var _prev := PackedVector3Array()
+## Dragged cable only: 1 for each point lying on something, which grips it until it is pulled.
+var _resting := PackedByteArray()
+## Dragged cable only: how far each point falls per step.
+var _fall := PackedFloat32Array()
 var _mesh := ImmediateMesh.new()
 var _query := PhysicsRayQueryParameters3D.new()
 var _space: PhysicsDirectSpaceState3D
 var _pending := 0.0
+## How long both ends have been still, and where they were.
+var _calm := 0.0
+var _calm_path := PackedVector3Array()
+var _calm_length := 0.0
 
 
 func _ready() -> void:
@@ -37,9 +51,14 @@ func reset(path: PackedVector3Array) -> void:
 		points[i] = _along(path, float(i) / (COUNT - 1))
 	_prev = points.duplicate()
 	_safe = points.duplicate()
+	_resting.resize(COUNT)
+	_resting.fill(0)
+	_fall.resize(COUNT)
+	_fall.fill(0.0)
+	_calm = 0.0
 
 
-## `path` runs from the player to the plug head. With `free_end` the head just dangles.
+## `path` runs from the player to the plug head. With `free_end` it is only dragged along behind.
 func simulate(path: PackedVector3Array, length: float, gravity: Vector3, free_end: bool, dt: float) -> void:
 	if points.is_empty():
 		reset(path)
@@ -48,14 +67,28 @@ func simulate(path: PackedVector3Array, length: float, gravity: Vector3, free_en
 	if _pending >= 1.0 / 61.0:
 		_space = get_world_3d().direct_space_state
 		var path_len := _length(path)
-		if not free_end and length - path_len < 0.05 + length * 0.015:
+		_watch_ends(path, length)
+		if free_end:
+			_drag(path[0], length, gravity)
+		elif length - path_len < 0.05 + length * 0.015:
 			_lay_taut(path)
-		else:
-			_hang(path, path_len, length, gravity, free_end)
+		elif _calm < SETTLE_TIME:
+			_hang(path, path_len, length, gravity)
 		_pending = 0.0
 	points[0] = path[0]
 	if not free_end:
 		points[COUNT - 1] = path[-1]
+
+
+func _watch_ends(path: PackedVector3Array, length: float) -> void:
+	_calm += _pending
+	var moved := path.size() != _calm_path.size() or absf(length - _calm_length) > 0.002
+	for i in path.size():
+		moved = moved or path[i].distance_to(_calm_path[i]) > 0.002
+	if moved:
+		_calm = 0.0
+		_calm_path = path.duplicate()
+		_calm_length = length
 
 
 func _lay_taut(path: PackedVector3Array) -> void:
@@ -66,21 +99,20 @@ func _lay_taut(path: PackedVector3Array) -> void:
 		_safe[i] = target
 
 
-func _hang(path: PackedVector3Array, path_len: float, length: float, gravity: Vector3, free_end: bool) -> void:
-	var pins := {0: path[0]}
-	if not free_end:
-		pins[COUNT - 1] = path[-1]
-		# The cable stays hung over every bend it has, slack or not.
-		var walked := 0.0
-		for i in range(1, path.size() - 1):
-			walked += path[i].distance_to(path[i - 1])
-			pins[clampi(roundi(walked / path_len * (COUNT - 1)), 1, COUNT - 2)] = path[i]
+func _hang(path: PackedVector3Array, path_len: float, length: float, gravity: Vector3) -> void:
+	var pins := {0: path[0], COUNT - 1: path[-1]}
+	# The cable stays hung over every bend it has, slack or not.
+	var walked := 0.0
+	for i in range(1, path.size() - 1):
+		walked += path[i].distance_to(path[i - 1])
+		pins[clampi(roundi(walked / path_len * (COUNT - 1)), 1, COUNT - 2)] = path[i]
 	var rest := length / (COUNT - 1)
 	var h := _pending / SUBSTEPS
+	var keep := lerpf(0.985, 0.5, _calm / SETTLE_TIME)
 	for s in SUBSTEPS:
 		for i in range(1, COUNT):
 			var old := points[i]
-			var move := (old - _prev[i]) * 0.985 + gravity * h * h
+			var move := (old - _prev[i]) * keep + gravity * h * h
 			_prev[i] = old
 			points[i] = old + move.limit_length(0.3)
 		for n in ITERATIONS:
@@ -93,10 +125,6 @@ func _hang(path: PackedVector3Array, path_len: float, length: float, gravity: Ve
 					var fix := d * (0.5 * (dist - rest) / dist)
 					points[i - 1] += fix
 					points[i] -= fix
-		if free_end:
-			# A dangling cable must never stretch, or the plug gets flung about.
-			for i in range(1, COUNT):
-				points[i] = points[i - 1] + (points[i] - points[i - 1]).limit_length(rest)
 		for i in pins:
 			points[i] = pins[i]
 			_safe[i] = pins[i]
@@ -107,6 +135,69 @@ func _hang(path: PackedVector3Array, path_len: float, length: float, gravity: Ve
 		if points[i].distance_to(points[i - 1]) > rest * 3.0 + 0.25:
 			reset(path)
 			return
+
+
+## The cable trailing behind the robot. Each point only moves when the one before it pulls it,
+## so the plug can never outrun the robot, and whatever lies on the floor stays put.
+func _drag(root: Vector3, length: float, gravity: Vector3) -> void:
+	var rest := length / (COUNT - 1)
+	var h := _pending / SUBSTEPS
+	var down := gravity.normalized()
+	var start := points[0]
+	for s in SUBSTEPS:
+		var old := points.duplicate()
+		points[0] = start.lerp(root, float(s + 1) / SUBSTEPS)
+		var held := COUNT
+		for i in range(1, COUNT):
+			if _resting[i]:
+				held = mini(held, i)
+				points[i] += gravity * h * h
+				continue
+			# Only gravity builds up speed. If the pull along the cable did too, it would whip.
+			_fall[i] = minf(maxf(_fall[i], SINK_SPEED * h) + gravity.length() * h * h, 0.3)
+			points[i] += down * _fall[i]
+		if held < COUNT:
+			# The piece between the robot and the floor sags from both ends instead of
+			# its weight dragging the rest of the cable in.
+			for n in ITERATIONS:
+				for i in range(held - 1, 0, -1):
+					points[i] = points[i + 1] + (points[i] - points[i + 1]).limit_length(rest)
+				for i in range(1, held):
+					points[i] = points[i - 1] + (points[i] - points[i - 1]).limit_length(rest)
+		_safe[0] = points[0]
+		for i in range(1, COUNT):
+			var reach := rest + (GRIP if _resting[i] else 0.0)
+			points[i] = points[i - 1] + (points[i] - points[i - 1]).limit_length(reach)
+			_slide_point(i, down)
+			_fall[i] = clampf((points[i] - old[i]).dot(down), 0.0, _fall[i])
+		_prev = points.duplicate()
+		_collide_pieces({0: root})
+	for i in range(1, COUNT):
+		if points[i].distance_to(points[i - 1]) > rest * 3.0 + 0.25:
+			reset(PackedVector3Array([root]))
+			return
+
+
+## Moves a dragged point from its last safe spot, sliding along whatever is in the way.
+func _slide_point(i: int, down: Vector3) -> void:
+	var from := _safe[i]
+	var to := points[i]
+	for attempt in 3:
+		var move := to - from
+		if move.length_squared() < 0.0000001:
+			break
+		var hit := _ray(from, to + move.normalized() * RADIUS)
+		if hit.is_empty():
+			break
+		to += hit.normal * maxf(RADIUS - (to - hit.position).dot(hit.normal), 0.0)
+	var under := _ray(to, to + down * (RADIUS + 0.005))
+	_resting[i] = 0 if under.is_empty() else 1
+	if under:
+		to = under.position - down * RADIUS
+	if not _ray(from, to).is_empty():
+		to = from
+	points[i] = to
+	_safe[i] = to
 
 
 func _collide_points(pins: Dictionary) -> void:
