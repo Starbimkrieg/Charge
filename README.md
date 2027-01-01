@@ -55,6 +55,12 @@ plugging in afterwards, saves the repaired robot. Switching it off in the air dr
   else takes you back to your last socket, as it was when you left it.
 - Running out of charge drops all your scrap where you fell. Go back for it.
 
+## Body display
+
+The small robot under the battery bar shows every part all the time. A part flashes red while it is
+being hurt. Below 60% it cracks, below 30% it cracks further, and at 0% it goes dark and broken. The
+Tab screen uses the same picture, with numbers.
+
 ## Cable damage
 
 Three hazards on the floor around the start socket are there to test this:
@@ -90,6 +96,7 @@ also gets you a splice, along with the usual loss of scrap.
 | `scripts/heat.gd` | The heat scale shared by all hazards. **Tune how dangerous heat is here** |
 | `scripts/cable_hazard.gd` | A zone that damages the cable. **Tune each hazard in `scenes/hazards`** |
 | `scripts/status_screen.gd` | The Tab screen and repairing. The picture itself is `robot_diagram.gd` |
+| `scripts/robot_diagram.gd` | The picture of the robot, on the HUD and the Tab screen. **Tune the red flash at the top** |
 | `scripts/player.gd` | Movement, falling, landing, climbing ledges, magnetic feet, sockets. Fall damage numbers are at the top |
 | `scripts/robot_visual.gd` | How the robot looks, and its lights, which dim as the battery drains |
 | `scripts/camera_rig.gd` | Third-person camera |

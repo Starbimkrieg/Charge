@@ -92,7 +92,6 @@ func toggle() -> void:
 
 func _process(_delta: float) -> void:
 	if visible:
-		_diagram.queue_redraw()
 		_show_part(_diagram.selected)
 
 
