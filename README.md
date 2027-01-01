@@ -34,8 +34,8 @@ fridge, near the start, and keep walking up. Only chrome grips, and it uses char
 Gamepads work too: sticks, A to jump, X for the plug, triggers to aim and throw or pull,
 left shoulder to let out cable, Y for body status, the D-pad to pick a part and right trigger to repair it.
 
-Testing mode is keyboard only. You can still be hurt in it, and plugging in afterwards saves the
-repaired robot. Switching it off in the air drops you from that height.
+Testing mode is keyboard only. You can still be hurt in it. Switching it on at a socket, or
+plugging in afterwards, saves the repaired robot. Switching it off in the air drops you from that height.
 
 ## Scrap, repair and saving
 
