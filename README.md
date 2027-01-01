@@ -58,6 +58,7 @@ left shoulder to let out cable, Y for body status, the D-pad to pick a part and 
 | `scripts/cable.gd` | How the cable looks. Has no effect on gameplay |
 | `scripts/status_screen.gd` | The Tab screen and repairing. The picture itself is `robot_diagram.gd` |
 | `scripts/player.gd` | Movement, falling, landing, climbing ledges, magnetic feet, sockets. Fall damage numbers are at the top |
+| `scripts/robot_visual.gd` | How the robot looks, and its lights, which dim as the battery drains |
 | `scripts/camera_rig.gd` | Third-person camera |
 | `scripts/grey_block.gd` | Resizable building block, with its surface and whether it can be hooked |
 | `scenes/kitchen.tscn` | The level |
@@ -65,6 +66,10 @@ left shoulder to let out cable, Y for body status, the D-pad to pick a part and 
 1 unit is 10 cm in the real world, so the robot is 1 unit tall. Movement is measured against
 the player's `up`, never world Y, so walls and ceilings can become floors. Magnetic feet change `up`
 to match any block whose surface is `chrome`.
+
+Light means power: the room is dark and cold, and only powered things glow warm, so keep warm
+light off anything without power. Chrome that magnets grip gleams white. Set how dark the kitchen
+is with the ambient light and moonlight under `Light` in the level.
 
 ## Tests
 

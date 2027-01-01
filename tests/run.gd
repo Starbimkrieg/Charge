@@ -218,6 +218,39 @@ func test_battery_death() -> void:
 	check(p.stats.battery < 20.0, "with very little charge")
 
 
+# --- Light means power -------------------------------------------------------
+
+func test_light_follows_the_battery() -> void:
+	await place(Vector3(0, 0.05, 4))
+	var robot: RobotVisual = p.get_node("Robot")
+	var brightness: Array[float] = []
+	var reach: Array[float] = []
+	# Stays above the level where the lamp starts to falter.
+	for charge in [1.0, 0.6, 0.25]:
+		p.stats.battery = p.stats.max_battery * charge
+		await steps(4)
+		brightness.append(robot._beam.light_energy)
+		reach.append(robot._beam.spot_range)
+	check(brightness[0] > brightness[1] and brightness[1] > brightness[2], "the lamp dims as the battery drains")
+	check(reach[0] > reach[1] and reach[1] > reach[2], "and reaches less far")
+	check(robot._cells[0].emission_energy_multiplier > 2.0 and robot._cells[1].emission_energy_multiplier < 0.1,
+			"at a quarter charge, one of the four back lights is left")
+	p.stats.battery = 0.01
+	await until(func(): return p.mode == Player.Mode.ASLEEP, 2.0)
+	await steps(4)
+	check(robot._beam.light_energy == 0.0 and robot._lamp.light_energy == 0.0
+			and robot._cells[0].emission_energy_multiplier == 0.0, "asleep, it is dark")
+
+
+func test_only_power_shines_warm() -> void:
+	await steps(4)
+	for s: Socket in get_tree().get_nodes_in_group("sockets"):
+		if s.gives_power:
+			check(s._light.light_energy > 2.0, "%s is lit" % s.name)
+		else:
+			check(s._light.light_energy == 0.0, "%s has no power, so it is dark" % s.name)
+
+
 func test_hard_landing_cannot_cancel_sleep() -> void:
 	await place(Vector3(0, 0.05, 4))
 	p._fall_asleep()

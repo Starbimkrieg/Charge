@@ -28,6 +28,8 @@ enum Hook {
 		glow = v
 		_rebuild()
 
+static var _grime_texture: NoiseTexture2D
+
 var _mesh: MeshInstance3D
 var _shape: CollisionShape3D
 
@@ -51,6 +53,10 @@ func _rebuild() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.roughness = 0.9
+	mat.albedo_texture = _grime()
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = true
+	mat.uv1_scale = Vector3.ONE * 0.06
 	if glow > 0.0:
 		mat.emission_enabled = true
 		mat.emission = color
@@ -61,6 +67,26 @@ func _rebuild() -> void:
 ## Whether magnetic feet can grip it. Only chrome: rust and dull metal give no grip.
 func is_magnetic() -> bool:
 	return surface == &"chrome"
+
+
+## Stains that run on from block to block. One picture, shared by all of them.
+static func _grime() -> Texture2D:
+	if _grime_texture == null:
+		var noise := FastNoiseLite.new()
+		noise.frequency = 0.012
+		noise.fractal_octaves = 5
+		noise.fractal_gain = 0.6
+		var shades := Gradient.new()
+		shades.set_color(0, Color(0.74, 0.72, 0.68))
+		shades.set_color(1, Color.WHITE)
+		shades.set_offset(0, 0.2)
+		shades.set_offset(1, 0.65)
+		_grime_texture = NoiseTexture2D.new()
+		_grime_texture.seamless = true
+		_grime_texture.generate_mipmaps = true
+		_grime_texture.noise = noise
+		_grime_texture.color_ramp = shades
+	return _grime_texture
 
 
 static func chrome_material(tint: Color) -> ShaderMaterial:

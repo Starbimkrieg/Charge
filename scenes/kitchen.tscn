@@ -15,16 +15,16 @@
 
 [sub_resource type="Environment" id="Environment_88wuv"]
 background_mode = 1
-background_color = Color(0.02, 0.03, 0.045, 1)
+background_color = Color(0.008, 0.014, 0.024, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.42, 0.55, 0.68, 1)
-ambient_light_energy = 0.38
+ambient_light_color = Color(0.3, 0.5, 0.72, 1)
+ambient_light_energy = 0.2
 tonemap_mode = 2
 glow_enabled = true
-glow_intensity = 0.6
+glow_intensity = 0.8
 glow_bloom = 0.05
 fog_enabled = true
-fog_light_color = Color(0.08, 0.12, 0.16, 1)
+fog_light_color = Color(0.02, 0.04, 0.065, 1)
 fog_density = 0.012
 
 [node name="Kitchen" type="Node3D" unique_id=193338241]
@@ -418,8 +418,8 @@ environment = SubResource("Environment_88wuv")
 
 [node name="Moonlight" type="DirectionalLight3D" parent="Light" unique_id=1411493266]
 transform = Transform3D(0.7880108, -0.48514786, 0.37903908, 0, 0.6156615, 0.7880107, -0.6156615, -0.62096095, 0.4851479, 0, 0, 0)
-light_color = Color(0.6, 0.75, 0.95, 1)
-light_energy = 0.55
+light_color = Color(0.45, 0.68, 1, 1)
+light_energy = 0.3
 shadow_enabled = true
 
 [node name="Player" type="CharacterBody3D" parent="." unique_id=176970546 node_paths=PackedStringArray("start_socket") instance=ExtResource("4_vpxcu")]

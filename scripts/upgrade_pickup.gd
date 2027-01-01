@@ -51,8 +51,9 @@ func _build() -> void:
 		_box(Vector3(0.16, 0.16, 0.2), Vector3(x, 0.12, 0.06), false)
 	var light := OmniLight3D.new()
 	light.light_color = GLOW
-	light.light_energy = 2.0
-	light.omni_range = 5.0
+	light.light_energy = 2.5
+	light.omni_range = 8.0
+	light.shadow_enabled = true
 	light.position.y = 0.9
 	add_child(light)
 
