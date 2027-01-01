@@ -19,6 +19,8 @@ func _ready() -> void:
 	_sounds["repair"] = _make(0.14, 340.0, 210.0, 0.55, 0.45)
 	_sounds["magnet"] = _make(0.14, 210.0, 120.0, 0.15, 0.6)
 	_sounds["upgrade"] = _make(0.9, 320.0, 1100.0, 0.02, 0.5)
+	_sounds["notice"] = _make(0.5, 300.0, 760.0, 0.1, 0.6)
+	_sounds["rev"] = _make(0.75, 760.0, 90.0, 0.4, 0.6)
 	_sounds["wake"] = _make(0.9, 60.0, 520.0, 0.05, 0.5)
 	_sounds["fray"] = _make(0.12, 1500.0, 600.0, 0.85, 0.3)
 	_sounds["creak"] = _make(0.3, 130.0, 190.0, 0.3, 0.4)

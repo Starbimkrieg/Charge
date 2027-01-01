@@ -449,6 +449,17 @@ func _start_tumble() -> void:
 	robot.start_tumble(velocity)
 
 
+## Something knocked the robot off its feet. It loses its grip on everything, sockets included.
+func knock_over(push: Vector3) -> void:
+	if mode == Mode.ASLEEP:
+		return
+	if tail.is_anchored():
+		tail.release()
+	_start_tumble()
+	velocity = push
+	robot.start_tumble(push)
+
+
 func _tumble(dt: float) -> void:
 	# Stand-in for the real ragdoll: no control until the robot settles.
 	velocity -= up * GRAVITY * dt
@@ -629,7 +640,7 @@ func _slam(dt: float) -> void:
 func _plug_in() -> void:
 	mode = Mode.NORMAL
 	_airborne = false
-	if socket.gives_power:
+	if socket.gives_power and (socket.is_refuge or home_socket == null):
 		home_socket = socket
 	if stats.is_cable_cut():
 		# A save from right after the cable was cut.

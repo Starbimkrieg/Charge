@@ -9,6 +9,8 @@ const WARM := Color(1.0, 0.62, 0.25)
 
 ## False for ports that take charge instead. Those never become the respawn point.
 var gives_power := true
+## False for sockets the robot should not wake up at, such as one that is being guarded.
+var is_refuge := true
 
 var _contacts := WARM
 var _contact_glow := 4.0
