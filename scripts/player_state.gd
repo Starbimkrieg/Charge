@@ -4,9 +4,9 @@ extends Resource
 
 signal depleted
 signal part_hurt(part: BodyPart, amount: float)
+signal upgrade_unlocked(id: StringName)
 ## Carries the new total.
 signal scrap_changed(amount: int)
-signal upgrade_unlocked(id: StringName)
 
 ## Broken legs and tail are patched up to this much when the robot wakes at a socket.
 const WAKE_MINIMUM := 30.0
@@ -35,7 +35,9 @@ const GROWABLE: Array[StringName] = [&"max_battery", &"cable_length", &"retract_
 @export var throw_speed := 18.0
 
 var scrap := 0
-## Ids of unlocked upgrades.
+
+@export_group("")
+## Ids of the upgrades the robot has. They are described in upgrade.gd.
 @export var upgrades: Array[StringName] = []
 
 var parts := {
@@ -123,16 +125,19 @@ func repair(id: StringName) -> bool:
 
 
 # --- Upgrades ----------------------------------------------------------------
-# The magnetic feet branch has the full version of this. Keep that one when merging.
 
 func has_upgrade(id: StringName) -> bool:
 	return id in upgrades
 
 
 func unlock(id: StringName) -> void:
-	if not has_upgrade(id):
-		upgrades.append(id)
-		upgrade_unlocked.emit(id)
+	if has_upgrade(id) or not Upgrade.all.has(id):
+		return
+	# A new array, because copies of this resource share the old one.
+	var more := upgrades.duplicate()
+	more.append(id)
+	upgrades = more
+	upgrade_unlocked.emit(id)
 
 
 # --- Saving ------------------------------------------------------------------
@@ -153,9 +158,11 @@ func load_state(state: Dictionary) -> void:
 		set(stat, _starting[stat] + state.grown.get(stat, 0.0))
 	battery = clampf(state.battery, 0.0, max_battery)
 	scrap = maxi(int(state.scrap), 0)
-	upgrades.clear()
+	# A new array, because copies of this resource share the old one.
+	upgrades = []
 	for id: String in state.upgrades:
-		upgrades.append(StringName(id))
+		if Upgrade.all.has(StringName(id)):
+			upgrades.append(StringName(id))
 	for id: String in state.parts:
 		if parts.has(StringName(id)):
 			var part: BodyPart = parts[StringName(id)]

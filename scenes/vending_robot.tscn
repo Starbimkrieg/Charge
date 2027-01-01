@@ -1,0 +1,72 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/vending_robot.gd" id="1_robot"]
+[ext_resource type="Script" path="res://scripts/vending_item.gd" id="2_item"]
+[ext_resource type="Script" path="res://scripts/grey_block.gd" id="3_block"]
+[ext_resource type="Script" path="res://scripts/charge_port.gd" id="4_port"]
+[ext_resource type="Script" path="res://scripts/vending_shop.gd" id="5_shop"]
+
+[sub_resource type="Resource" id="battery_cell"]
+script = ExtResource("2_item")
+id = &"battery_cell"
+title = "Battery cell"
+about = "Holds 20 more charge, for good."
+cost = 14
+color = Color(0.85, 0.6, 0.2, 1)
+raises = Dictionary[StringName, float]({
+&"max_battery": 20.0
+})
+
+[sub_resource type="Resource" id="cable_segment"]
+script = ExtResource("2_item")
+id = &"cable_segment"
+title = "Cable segment"
+about = "10 cm more tail, and the winch pulls in 7 cm more."
+cost = 10
+color = Color(0.3, 0.45, 0.6, 1)
+raises = Dictionary[StringName, float]({
+&"cable_length": 1.0,
+&"retract_range": 0.7
+})
+
+[sub_resource type="Resource" id="spare_legs"]
+script = ExtResource("2_item")
+id = &"spare_legs"
+title = "Spare legs"
+about = "Somebody else's. Legs as good as new."
+cost = 6
+stock = 2
+color = Color(0.5, 0.5, 0.48, 1)
+mends = Dictionary[StringName, float]({
+&"legs": 100.0
+})
+
+[sub_resource type="Resource" id="spare_lens"]
+script = ExtResource("2_item")
+id = &"spare_lens"
+title = "Spare lens"
+about = "Clear vision again. Optics as good as new."
+cost = 5
+stock = 2
+color = Color(0.45, 0.7, 0.7, 1)
+mends = Dictionary[StringName, float]({
+&"optics": 100.0
+})
+
+[node name="VendingRobot" type="Node3D"]
+script = ExtResource("1_robot")
+items = Array[ExtResource("2_item")]([SubResource("battery_cell"), SubResource("cable_segment"), SubResource("spare_legs"), SubResource("spare_lens")])
+
+[node name="Body" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, -0.8)
+collision_mask = 0
+script = ExtResource("3_block")
+size = Vector3(2.4, 3.4, 1.6)
+color = Color(0.42, 0.2, 0.17, 1)
+
+[node name="Port" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.65, 0.75, 0.04)
+script = ExtResource("4_port")
+
+[node name="Shop" type="CanvasLayer" parent="."]
+script = ExtResource("5_shop")

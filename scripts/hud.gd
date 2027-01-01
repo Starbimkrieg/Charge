@@ -8,6 +8,7 @@ const START_OVER_TIME := 1.5
 const HELP := """Tab  body status and repair
 WASD  move        Mouse  look        Space  jump
 E  lift the plug / put it down / let go
+F  trade
 Left click  throw, or slam into a nearby socket
 Right click (hold)  aim
 Left click (hold) while hooked  pull
@@ -22,6 +23,7 @@ H  hide this        Esc  free the mouse"""
 var _bar := ProgressBar.new()
 var _prompt := Label.new()
 var _info := Label.new()
+var _news := Label.new()
 var _help := Label.new()
 var _fade := ColorRect.new()
 var _optics := ColorRect.new()
@@ -32,6 +34,7 @@ var _scrap := Label.new()
 var _had_scrap := 0
 ## Seconds R has been held, or below zero when it is not down.
 var _restart := -1.0
+var _news_time := 0.0
 
 
 func _ready() -> void:
@@ -65,6 +68,7 @@ func _ready() -> void:
 
 	_style(_prompt, 20, Control.PRESET_CENTER_BOTTOM, Vector2(0, -90))
 	_style(_info, 16, Control.PRESET_CENTER_BOTTOM, Vector2(0, -50))
+	_style(_news, 18, Control.PRESET_CENTER_BOTTOM, Vector2(0, -130))
 	_style(_help, 15, Control.PRESET_BOTTOM_LEFT, Vector2(28, -24))
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_help.text = HELP
@@ -72,6 +76,7 @@ func _ready() -> void:
 	_scrap.grow_vertical = Control.GROW_DIRECTION_END
 	player.landed.connect(_on_landed)
 	player.stats.scrap_changed.connect(_on_scrap_changed)
+	player.stats.upgrade_unlocked.connect(_on_upgrade)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -106,14 +111,19 @@ func _process(delta: float) -> void:
 	_bar.value = charge * 100.0
 	_fill.bg_color = Color(0.9, 0.25, 0.15).lerp(Color(1.0, 0.72, 0.35), clampf(charge * 2.0, 0.0, 1.0))
 	_prompt.text = _prompt_text()
-	_scrap.text = "Scrap  %d" % player.stats.scrap
+	_had_scrap = player.stats.scrap
+	_scrap.text = "Scrap  %d" % _had_scrap
 	_hold_restart(delta)
+	if _prompt.text == "" and not player.hands_off:
+		_prompt.text = _interact_text()
 	_dot.visible = player.aiming
 	var blur := 1.0 - player.stats.health(&"optics")
 	_optics.visible = blur > 0.01
 	(_optics.material as ShaderMaterial).set_shader_parameter("damage", blur)
 	_info_time -= delta
 	_info.visible = _info_time > 0.0
+	_news_time -= delta
+	_news.visible = _news_time > 0.0
 	_fade.color.a = move_toward(_fade.color.a, 1.0 if player.mode == Player.Mode.ASLEEP else 0.0, delta * 0.5)
 
 
@@ -138,7 +148,6 @@ func _hold_restart(delta: float) -> void:
 func _on_scrap_changed(total: int) -> void:
 	if total > _had_scrap:
 		say("Picked up %d scrap" % (total - _had_scrap))
-	_had_scrap = total
 
 
 func _prompt_text() -> String:
@@ -151,17 +160,32 @@ func _prompt_text() -> String:
 			if player.aiming:
 				return reticle.result.capitalize()
 			if player.nearby_socket():
-				return "Left click to plug in"
+				return player.nearby_socket().plug_prompt()
 			return "Falling with the plug: throw it!" if not player.is_on_floor() else ""
 		Tail.State.HOOKED:
 			if tail.retract_left <= 0.0:
 				return "Winch is at its limit"
 			return "Hold left click to pull.  Space or E to let go"
 		Tail.State.PLUGGED:
-			return "Charging.  E to unplug"
+			return player.socket.plugged_prompt()
 		Tail.State.LOOSE:
+			if player.gripping:
+				return "Magnets on.  Space to let go"
 			return "E to pick it up" if tail.can_pick_up() else "Missed: %s.  E to reel in" % tail.last_result \
 					if tail.last_result not in ["", "catches"] else ""
+	return "Magnets on.  Space to let go" if player.gripping else ""
+
+
+func _on_upgrade(id: StringName) -> void:
+	_news_time = 9.0
+	_news.text = "%s fitted\n%s" % [Upgrade.all[id].title, Upgrade.all[id].how_to]
+
+
+func _interact_text() -> String:
+	for thing in get_tree().get_nodes_in_group("interactable"):
+		var text: String = thing.interact_prompt(player)
+		if text:
+			return text
 	return ""
 
 

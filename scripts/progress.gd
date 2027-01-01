@@ -49,7 +49,7 @@ func save() -> bool:
 				"turn": [q.x, q.y, q.z, q.w]})
 	return SaveGame.write({
 		"robot": player.stats.save_state(),
-		"socket": str(level.get_path_to(player.socket)) if player.socket else "",
+		"socket": str(level.get_path_to(player.home_socket)) if player.home_socket else "",
 		"world": world,
 		"drops": drops,
 	})
