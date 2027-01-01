@@ -7,7 +7,7 @@ const START_OVER_TIME := 1.5
 
 const HELP := """Tab  body status and repair
 WASD  move        Mouse  look        Space  jump
-E  lift the plug / put it down / let go
+E  lift the plug / put it down / let go / splice it back on
 F  trade
 Left click  throw, or slam into a nearby socket
 Right click (hold)  aim
@@ -76,6 +76,7 @@ func _ready() -> void:
 	_style(_scrap, 18, Control.PRESET_TOP_LEFT, Vector2(28, 54))
 	_scrap.grow_vertical = Control.GROW_DIRECTION_END
 	player.landed.connect(_on_landed)
+	player.tail.cable_worn.connect(say)
 	player.stats.scrap_changed.connect(_on_scrap_changed)
 	player.stats.upgrade_unlocked.connect(_on_upgrade)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -171,6 +172,13 @@ func _prompt_text() -> String:
 			return "Hold left click to pull.  Space or E to let go"
 		Tail.State.PLUGGED:
 			return player.socket.plugged_prompt()
+		Tail.State.CUT:
+			if player.gripping:
+				return "Magnets on.  Space to let go"
+			var problem := tail.splice_problem()
+			if problem:
+				return problem
+			return "E to splice the plug back on  (%d scrap)" % PlayerState.SPLICE_COST
 		Tail.State.LOOSE:
 			if player.gripping:
 				return "Magnets on.  Space to let go"

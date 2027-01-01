@@ -1,0 +1,40 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/grey_block.gd" id="1_block"]
+[ext_resource type="Script" path="res://scripts/cable_hazard.gd" id="2_hazard"]
+[ext_resource type="Script" path="res://scripts/spinning_blade.gd" id="3_blade"]
+
+[node name="Slicer" type="Node3D"]
+
+[node name="SideLeft" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.16, 0.2, 0)
+collision_mask = 0
+script = ExtResource("1_block")
+size = Vector3(0.18, 0.4, 2)
+color = Color(0.3, 0.32, 0.35, 1)
+
+[node name="SideRight" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.16, 0.2, 0)
+collision_mask = 0
+script = ExtResource("1_block")
+size = Vector3(0.18, 0.4, 2)
+color = Color(0.3, 0.32, 0.35, 1)
+
+[node name="Blade" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+script = ExtResource("3_blade")
+
+[node name="Teeth" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
+script = ExtResource("2_hazard")
+size = Vector3(0.1, 1.1, 1.4)
+kind = &"cut"
+what = "Cut by a slicer"
+severs = true
+hits = 14.0
+
+[node name="PowerLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+light_color = Color(1, 0.62, 0.25, 1)
+light_energy = 0.9
+omni_range = 3.5

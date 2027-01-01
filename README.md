@@ -26,7 +26,7 @@ but it hears the plug go in, and you will not wake up there.
 | --- | --- |
 | WASD / mouse | Move / look |
 | Space | Jump. While swinging or on a wall: let go with a hop |
-| E | Lift the plug, put it down, or let go of a hook |
+| E | Lift the plug, put it down, let go of a hook, or splice a cut cable |
 | Right click (hold) | Aim. Green catches, red bounces |
 | Left click | Throw, or slam the plug into a nearby socket |
 | Left click (hold) while hooked | Pull |
@@ -51,6 +51,21 @@ plugging in afterwards, saves the repaired robot. Switching it off in the air dr
   else takes you back to your last socket, as it was when you left it.
 - Running out of charge drops all your scrap where you fell. Go back for it.
 
+## Cable damage
+
+Three hazards on the floor around the start socket are there to test this:
+
+- **Knife:** dragging cable across the edge frays it. Pulled tight, it is cut in about two seconds.
+- **Hot plate:** melts cable lying on it in about four seconds, and burns the hull.
+- **Slicer:** cuts any cable at once, and throws the robot if it gets too close.
+
+A worn cable charges slowly. Below 30% it also wears out while swinging or winching, and can snap.
+A healthy cable never does.
+
+A cut cable cannot charge, throw or swing. Walk to the plug and press E to splice it back on for
+3 scrap. Each splice costs 15 cm of cable until the tail is repaired to 100%. Running out of charge
+also gets you a splice, along with the usual loss of scrap.
+
 ## Where things are
 
 | File | What it does |
@@ -64,7 +79,8 @@ plugging in afterwards, saves the repaired robot. Switching it off in the air dr
 | `scripts/body_part.gd` | One damageable part: health, weaknesses, recent hits |
 | `scripts/tail.gd` | The tail: throwing, catching, pulling, letting go |
 | `scripts/cable_path.gd` | Keeps the cable solid: which corners and bars it is bent around |
-| `scripts/cable.gd` | How the cable looks. Has no effect on gameplay |
+| `scripts/cable.gd` | The visible cable. Hazards damage what you can see |
+| `scripts/cable_hazard.gd` | A zone that damages the cable. **Tune each hazard in `scenes/hazards`** |
 | `scripts/status_screen.gd` | The Tab screen and repairing. The picture itself is `robot_diagram.gd` |
 | `scripts/player.gd` | Movement, falling, landing, climbing ledges, magnetic feet, sockets. Fall damage numbers are at the top |
 | `scripts/robot_visual.gd` | How the robot looks, and its lights, which dim as the battery drains |

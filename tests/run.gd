@@ -1486,3 +1486,233 @@ func test_vendor_shop_screen() -> void:
 	p.camera.face(Vector3.BACK)
 	Input.action_press("move_forward")
 	check(await until(func(): return not v.shop.visible, 2.0) and not p.hands_off, "walking away closes it")
+
+
+# --- Cable damage ------------------------------------------------------------
+
+func tail_health() -> float:
+	return p.stats.parts[&"tail"].health
+
+
+func hazard(hazard_name: String) -> Node3D:
+	return level.get_node("Hazards/" + hazard_name)
+
+
+func cut_cable() -> void:
+	p.stats.hurt(&"tail", 500.0, &"cut", "test")
+	await steps(3)
+
+
+func test_knife_frays_then_cuts() -> void:
+	var knife := hazard("Knife").global_position
+	await place(knife + Vector3(0, 0.05, 2.5))
+	check(tail_health() == 100.0, "no damage from standing near it")
+	Input.action_press("move_forward")
+	await until(func(): return p.global_position.z < knife.z + 0.7, 2.0)
+	await tap("jump")
+	await until(func(): return p.is_on_floor(), 2.0)
+	check(p.global_position.z < knife.z - 1.0, "can jump over the knife (%.1f past)" % (knife.z - p.global_position.z))
+	await seconds(0.3)
+	Input.action_release("move_forward")
+	check(tail_health() > 95.0, "a running jump carries the tail over too (%.0f%%)" % tail_health())
+	# A slow hop with the plug in hand does not.
+	p.stats.parts[&"tail"].health = 100.0
+	p.stats.parts[&"tail"].history.clear()
+	await place(knife + Vector3(0, 0.05, 2.0))
+	t.lift()
+	Input.action_press("move_forward")
+	await until(func(): return p.global_position.z < knife.z + 0.6, 2.0)
+	await tap("jump")
+	await seconds(1.5)
+	Input.action_release("move_forward")
+	var left := tail_health()
+	check(left < 97.0 and left > 50.0, "dragging the tail over it frays the cable (%.0f%%)" % left)
+	check(p.stats.parts[&"tail"].history.size() == 1 and "knife" in p.stats.parts[&"tail"].history[0].what, "logged as one hit")
+	# Hooked to something low behind it, then pulled tight over the edge.
+	var bar := GreyBlock.new()
+	bar.position = knife + Vector3(0, 0.3, -1.3)
+	bar.size = Vector3(2, 0.2, 0.2)
+	bar.hook = GreyBlock.Hook.ALWAYS
+	level.add_child(bar)
+	p.stats.parts[&"tail"].health = 100.0
+	await place(knife + Vector3(0, 0.05, 2.5))
+	t.lift()
+	await steps(3)
+	t.throw_at(bar.global_position)
+	await until(func(): return t.state != Tail.State.FLYING, 2.0)
+	check(t.state == Tail.State.HOOKED, "hooks a bar behind the knife (%s)" % t.last_result)
+	p.camera.face(Vector3.BACK)
+	Input.action_press("move_forward")
+	check(await until(func(): return t.taut, 2.0), "cable goes tight across it")
+	var from := tail_health()
+	await seconds(0.5)
+	check(from > 50.0 and tail_health() < from - 10.0 and t.state == Tail.State.HOOKED, "tight is much worse, but leaves time to react (%.0f%% to %.0f%%)" % [from, tail_health()])
+	check(await until(func(): return t.state == Tail.State.CUT, 4.0), "until it is cut through")
+	Input.action_release("move_forward")
+	check(t.head_pos.distance_to(bar.global_position) < 1.5, "the plug stays on that side")
+
+
+func test_hot_plate_melts_cable_and_hull() -> void:
+	var plate := hazard("HotPlate").global_position
+	await place(plate + Vector3(0, 0.45, 0))
+	check(p.stats.parts[&"hull"].health < 100.0, "standing on it burns the hull")
+	check(tail_health() < 100.0, "and the tail lying on it")
+	check(await until(func(): return t.state == Tail.State.CUT, 6.0), "the cable melts through")
+	check(p.stats.parts[&"hull"].health > 30.0, "before the hull is gone (%.0f%%)" % p.stats.parts[&"hull"].health)
+
+
+func test_slicer_cuts_at_once_and_knocks() -> void:
+	var slicer := hazard("Slicer").global_position
+	await place(slicer + Vector3(1.6, 0.05, 0), Vector3.LEFT)
+	check(tail_health() == 100.0 and p.mode == Player.Mode.NORMAL, "safe beside it")
+	t.lift()
+	await steps(3)
+	t._set_state(Tail.State.FLYING)
+	t.head_pos = p.hand_point()
+	t.head_vel = Vector3(-7, 5, 0)
+	await until(func(): return t.state != Tail.State.FLYING, 2.0)
+	await seconds(1.0)
+	check(t.state == Tail.State.CUT and t.head_pos.x < slicer.x, "a cable thrown across it is cut at once")
+	await seconds(1.0)
+	var at := t.head_pos
+	await seconds(0.5)
+	check(t.head_pos.distance_to(at) < 0.02 and t.head_pos.y < 1.0, "and the plug comes to rest %s" % at)
+	var hull: float = p.stats.parts[&"hull"].health
+	p.camera.face(Vector3.LEFT)
+	Input.action_press("move_forward")
+	check(await until(func(): return p.mode == Player.Mode.TUMBLING, 2.0), "walking into it throws the robot")
+	Input.action_release("move_forward")
+	check(p.stats.parts[&"hull"].health < hull - 10.0, "and hurts")
+	check(await until(func(): return p.mode == Player.Mode.NORMAL, 4.0) and p.global_position.x > slicer.x + 1.0, "away from the blade")
+
+
+func test_cut_cable_and_splice() -> void:
+	var hud: Hud = level.get_node("Hud")
+	await place(Vector3(0, 0.05, 4))
+	await cut_cable()
+	check(t.state == Tail.State.CUT and t._lost_cable.visible, "cable comes apart")
+	p.camera.face(Vector3.FORWARD)
+	Input.action_press("move_forward")
+	await seconds(0.8)
+	Input.action_release("move_forward")
+	await seconds(0.3)
+	check(t.head_pos.distance_to(p.global_position) > 2.5, "the plug stays behind")
+	check("cm away" in hud._prompt.text, "prompt says where: %s" % hud._prompt.text)
+	p.stats.add_scrap(5)
+	await tap("plug")
+	await tap("fire")
+	check(t.state == Tail.State.CUT and p.stats.scrap == 5, "cannot lift, throw or splice from afar")
+	check("Cut" in p.repair_problem(&"tail"), "or repair it from the status screen")
+	check(await walk_to(t.head_pos, 0.8), "walks back to it")
+	p.stats.scrap = 2
+	await tap("plug")
+	check(t.state == Tail.State.CUT and "3 scrap" in hud._prompt.text, "splicing takes scrap: %s" % hud._prompt.text)
+	p.stats.scrap = 30
+	await tap("plug")
+	check(t.state == Tail.State.CARRIED and p.stats.scrap == 27, "E splices it back on")
+	check(tail_health() == 30.0 and is_equal_approx(t.max_length(), 4.5), "weak, and shorter (%.1f)" % t.max_length())
+	await tap("plug")
+	await hold_repair(&"tail", 7.0)
+	check(tail_health() == 100.0 and is_equal_approx(t.max_length(), 6.0), "a full repair brings the length back (%.1f)" % t.max_length())
+
+
+func test_cut_in_every_state() -> void:
+	# Plugged in: the plug stays in the wall.
+	var at := t.head_pos
+	await cut_cable()
+	await seconds(0.5)
+	check(not p.is_charging() and t.head_pos == at, "plugged in: charging stops, plug stays in the socket")
+	p.stats.scrap = 3
+	await tap("plug")
+	await tap("fire")
+	await seconds(1.0)
+	check(p.is_charging(), "and can be spliced and plugged back in on the spot")
+	# In the middle of a slam.
+	await tap("plug")
+	await tap("fire")
+	check(p.mode == Player.Mode.SLAMMING, "slamming")
+	await cut_cable()
+	await seconds(1.0)
+	check(p.mode == Player.Mode.NORMAL and t.state == Tail.State.CUT and not p.is_charging(), "mid-slam: never reaches the socket")
+	# Swinging.
+	p.stats.parts[&"tail"].health = 100.0
+	await place(Vector3(7.6, 0.05, -5))
+	t.lift()
+	p.global_position.y = 9.5
+	await steps(3)
+	t.throw_at(Vector3(9.15, 12.8, -5))
+	await until(func(): return t.state == Tail.State.HOOKED, 2.0)
+	await seconds(0.5)
+	await cut_cable()
+	await until(func(): return p.is_on_floor(), 3.0)
+	await seconds(1.5)
+	check(p.global_position.y < 0.2 and t.head_pos.y < 0.3, "swinging: robot and plug both fall")
+
+
+func test_healthy_cable_never_wears_but_frayed_snaps() -> void:
+	for health: float in [100.0, 20.0]:
+		await place(Vector3(7.6, 0.05, -5))
+		p.stats.parts[&"tail"].health = health
+		t.lift()
+		p.global_position.y = 9.5
+		await steps(3)
+		t.throw_at(Vector3(9.15, 12.8, -5))
+		await until(func(): return t.state == Tail.State.HOOKED, 2.0)
+		await seconds(7.0)
+		if health == 100.0:
+			check(t.state == Tail.State.HOOKED and tail_health() == 100.0, "hanging does nothing to a healthy cable")
+		else:
+			check(t.state == Tail.State.CUT, "but a badly frayed one gives way")
+
+
+func test_worn_cable_charges_slowly() -> void:
+	var gains := []
+	for health: float in [100.0, 40.0]:
+		p.stats.parts[&"tail"].health = health
+		p.stats.battery = 20.0
+		await seconds(1.0)
+		gains.append(p.stats.battery - 20.0)
+	check(gains[1] < gains[0] * 0.75 and gains[1] > 5.0, "%.1f a second, down to %.1f" % gains)
+
+
+func test_sleep_and_other_repairs_mend_a_cut() -> void:
+	await place(Vector3(0, 0.05, 4))
+	await cut_cable()
+	p.stats.parts[&"tail"].health = 100.0
+	await steps(3)
+	check(t.state == Tail.State.STOWED and not t._lost_cable.visible and is_equal_approx(t.max_length(), 6.0), "a tail healed by anything else comes back whole")
+	await cut_cable()
+	p.stats.repair_fully()
+	await steps(3)
+	check(t.state == Tail.State.STOWED, "and so does testing mode's full repair")
+	await cut_cable()
+	p.stats.battery = 0.01
+	await seconds(3.8)
+	check(p.is_charging() and not t._lost_cable.visible, "running flat with a cut cable still wakes up charging")
+	check(tail_health() == 30.0 and is_equal_approx(p.stats.usable_cable(), 4.5), "on a crude, short splice (%.1f)" % p.stats.usable_cable())
+	for i in 4:
+		p.stats.splice()
+	check(p.stats.usable_cable() == PlayerState.SHORTEST_CABLE, "never shorter than %.1f" % p.stats.usable_cable())
+
+
+func test_cut_cable_is_saved() -> void:
+	await cut_cable()
+	await steps(10)
+	var at := t.head_pos
+	await _fresh(true)
+	await seconds(1.0)
+	check(t.state == Tail.State.CUT and not p.is_charging(), "a save from a cut cable resumes with it cut")
+	check(Vector2(t.head_pos.x - at.x, t.head_pos.z - at.z).length() < 0.5, "and the plug where it was")
+	check(p.home_socket != null, "and a socket to wake up at")
+	p.stats.scrap = 3
+	check(await walk_to(t.head_pos + Vector3(0.6, 0, 0), 0.4), "can walk to it")
+	await tap("plug")
+	check(t.state == Tail.State.CARRIED, "and splice it")
+	# A save from before cables could be damaged.
+	progress().save()
+	var data := SaveGame.read()
+	data.robot.erase("cable_lost")
+	data.robot.erase("lost_head")
+	SaveGame.write(data)
+	await _fresh(true)
+	check(is_equal_approx(p.stats.usable_cable(), 6.0), "older saves still load")

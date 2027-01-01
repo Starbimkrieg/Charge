@@ -46,7 +46,7 @@ func surge() -> void:
 
 ## Runs every tick while the player is plugged in.
 func exchange(player: Player, dt: float) -> void:
-	player.stats.charge(charge_rate * dt)
+	player.stats.charge(charge_rate * player.stats.charge_factor() * dt)
 
 
 func plug_prompt() -> String:

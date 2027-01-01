@@ -3,6 +3,9 @@ extends Node3D
 ## The charger tail: plug head, cable length, wrapping around corners, and pull.
 ## The player calls before_move() and after_move() around its own movement.
 
+## Something is wearing the cable out, in words for the player.
+signal cable_worn(text: String)
+
 enum State {
 	STOWED, ## Reeled in, dragging behind the robot.
 	CARRIED, ## Held overhead with both hands.
@@ -10,6 +13,7 @@ enum State {
 	LOOSE, ## Missed or released; lying around at the end of the cable.
 	HOOKED, ## Caught on something.
 	PLUGGED, ## In a socket.
+	CUT, ## The cable is severed. `head_pos` is where the plug fell.
 }
 
 const WORLD := 1
@@ -22,6 +26,13 @@ const PICKUP_RANGE := 1.3
 const AUTO_REEL_SPEED := 20.0
 const LET_OUT_SPEED := 6.0
 const MIN_LENGTH := 0.65
+## At most this much cable stays on the robot, and on the plug, after a cut.
+const STUMP_LENGTH := 1.0
+const LOST_LENGTH := 1.6
+## Damage per second to a frayed cable that is holding the robot up or winching.
+const STRAIN := 4.0
+## Seconds between sparks and noises while something wears the cable.
+const WEAR_PULSE := 0.25
 
 var player: Player
 var stats: PlayerState
@@ -48,6 +59,15 @@ var _fire_released := false
 var _flight_shape := PhysicsShapeQueryParameters3D.new()
 var _cable: Cable
 var _head: Node3D
+## The piece of cable still on the plug after a cut.
+var _lost_cable: Cable
+var _stump := STUMP_LENGTH
+var _lost := LOST_LENGTH
+## Cut while plugged in, so the plug stays in the socket.
+var _head_stuck := false
+var _sparks: CPUParticles3D
+var _was := PackedVector3Array()
+var _next_pulse := 0.0
 
 
 func _ready() -> void:
@@ -55,6 +75,11 @@ func _ready() -> void:
 	global_transform = Transform3D.IDENTITY
 	_cable = Cable.new()
 	add_child(_cable)
+	_lost_cable = Cable.new()
+	_lost_cable.visible = false
+	add_child(_lost_cable)
+	_sparks = _build_sparks()
+	add_child(_sparks)
 	_head = _build_head()
 	add_child(_head)
 	var ball := SphereShape3D.new()
@@ -70,7 +95,7 @@ func is_anchored() -> bool:
 
 ## The most cable that can be out right now.
 func max_length() -> float:
-	return stats.plugged_length if state == State.PLUGGED else stats.cable_length
+	return stats.plugged_length if state == State.PLUGGED else stats.usable_cable()
 
 
 # --- Actions -----------------------------------------------------------------
@@ -80,6 +105,8 @@ func lift() -> void:
 
 
 func stow() -> void:
+	if stats.is_cable_cut():
+		return
 	_set_state(State.STOWED)
 
 
@@ -100,6 +127,8 @@ func plug_into(socket: Socket) -> void:
 
 ## Lets go of whatever the plug is on or near and winds it home.
 func release() -> void:
+	if state == State.CUT:
+		return
 	if is_anchored():
 		Sfx.play("release")
 	hook_body = null
@@ -123,7 +152,7 @@ func throw_at(target: Vector3) -> void:
 	_fire_released = false
 	head_pos = from
 	head_vel = launch_velocity(from, target)
-	length = stats.cable_length
+	length = stats.usable_cable()
 	path.reset(from, player.attach_point())
 	last_result = ""
 	Sfx.play("throw")
@@ -135,6 +164,7 @@ func _set_state(to: State) -> void:
 	winching = false
 	taut = false
 	pulling = false
+	_lost_cable.visible = state == State.CUT
 
 
 # --- Aiming ------------------------------------------------------------------
@@ -173,13 +203,14 @@ func predict(target: Vector3, dt: float) -> Dictionary:
 		if s.hit:
 			var result := judge_catch(s.hit, vel)
 			return {"arc": arc, "hit": s.hit, "pos": pos, "result": result}
-		if pos.distance_to(player.attach_point()) > stats.cable_length:
+		if pos.distance_to(player.attach_point()) > stats.usable_cable():
 			break
 	return {"arc": arc, "hit": {}, "pos": pos, "result": "out of reach"}
 
 
 func _step_head(pos: Vector3, vel: Vector3, dt: float) -> Dictionary:
-	var g := -player.up * GRAVITY
+	# A plug that is no longer attached has nothing to do with where the robot stands.
+	var g := (Vector3.DOWN if state == State.CUT else -player.up) * GRAVITY
 	var move := vel * dt + g * dt * dt * 0.5
 	var hit := _sweep(pos, move)
 	if hit:
@@ -271,6 +302,11 @@ func before_move(dt: float, pull: bool, let_out: bool) -> void:
 			_drift(dt, pull and _fire_released)
 		State.HOOKED, State.PLUGGED:
 			_hold(dt, pulling, let_out)
+		State.CUT:
+			if not _head_stuck:
+				_fall(dt)
+				_lift_off_surface()
+			stats.lost_head = head_pos
 
 
 func after_move(dt: float) -> void:
@@ -285,6 +321,7 @@ func after_move(dt: float) -> void:
 		head_pos = player.hand_point()
 		head_dir = player.facing
 	_update_visuals(dt)
+	_wear(dt)
 
 
 func _fly(dt: float) -> void:
@@ -299,7 +336,7 @@ func _fly(dt: float) -> void:
 			_catch(s.hit)
 		else:
 			_bounce(s.hit)
-	elif path.length() > stats.cable_length:
+	elif path.length() > stats.usable_cable():
 		last_result = "out of reach"
 		_miss()
 		head_vel *= 0.15
@@ -311,7 +348,7 @@ func _catch(hit: Dictionary) -> void:
 	_hook_local = hook_body.global_transform.affine_inverse() * head_pos
 	head_dir = -hit.normal
 	retract_left = stats.retract_range
-	length = clampf(path.length() + 0.15, MIN_LENGTH, stats.cable_length)
+	length = clampf(path.length() + 0.15, MIN_LENGTH, stats.usable_cable())
 	if hook_body is RigidBody3D:
 		hook_body.apply_impulse(head_vel * 0.08, head_pos - hook_body.global_position)
 	head_vel = Vector3.ZERO
@@ -327,7 +364,7 @@ func _bounce(hit: Dictionary) -> void:
 
 func _miss() -> void:
 	_set_state(State.LOOSE)
-	length = clampf(path.length() + 0.4, 1.0, stats.cable_length)
+	length = clampf(path.length() + 0.4, 1.0, stats.usable_cable())
 
 
 func _drift(dt: float, pull: bool) -> void:
@@ -339,15 +376,7 @@ func _drift(dt: float, pull: bool) -> void:
 			stow()
 			return
 	else:
-		var s := _step_head(head_pos, head_vel, dt)
-		head_pos = s.pos
-		head_vel = s.vel
-		if s.hit:
-			if head_vel.length() > 3.0:
-				Sfx.play("bounce")
-			head_vel = head_vel.bounce(s.hit.normal) * 0.3
-			if head_vel.length() < 1.0:
-				head_vel = Vector3.ZERO
+		_fall(dt)
 	_trace()
 	# A loose head has little weight, so the cable drags it rather than the player. It follows
 	# the cable, and the cable is always clear, so the head cannot be dragged through things.
@@ -372,6 +401,18 @@ func _drift(dt: float, pull: bool) -> void:
 		_lift_off_surface()
 
 
+func _fall(dt: float) -> void:
+	var s := _step_head(head_pos, head_vel, dt)
+	head_pos = s.pos
+	head_vel = s.vel
+	if s.hit:
+		if head_vel.length() > 3.0:
+			Sfx.play("bounce")
+		head_vel = head_vel.bounce(s.hit.normal) * 0.3
+		if head_vel.length() < 1.0:
+			head_vel = Vector3.ZERO
+
+
 ## The cable hugs corners more tightly than the plug can, so keep the plug's own width clear.
 func _lift_off_surface() -> void:
 	_flight_shape.exclude = []
@@ -383,7 +424,10 @@ func _lift_off_surface() -> void:
 		return
 	var depth: float = HEAD_RADIUS - (head_pos - touch.point).dot(touch.normal)
 	var to: Vector3 = head_pos + touch.normal * clampf(depth, 0.0, HEAD_RADIUS)
-	if path.clear(head_pos, to) and path.clear(to, path.lead()):
+	if state == State.CUT:
+		if _ray(head_pos, to, WORLD).is_empty():
+			head_pos = to
+	elif path.clear(head_pos, to) and path.clear(to, path.lead()):
 		head_pos = to
 		_trace()
 
@@ -457,6 +501,133 @@ func _ray(a: Vector3, b: Vector3, mask: int) -> Dictionary:
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
 
+# --- Wear and cutting --------------------------------------------------------
+
+## Everything that damages the cable, and what follows from its health. Nothing else has to
+## call anything: whoever changes the tail's health, this picks it up on the next tick.
+func _wear(dt: float) -> void:
+	var tail_part: BodyPart = stats.parts[&"tail"]
+	if tail_part.health >= 100.0:
+		stats.cable_lost = 0.0
+	if state == State.CUT:
+		if not stats.is_cable_cut():
+			# Mended some other way than by splicing: a whole new plug.
+			_set_state(State.STOWED)
+			reset_cable()
+		return
+	if player.mode != Player.Mode.ASLEEP:
+		_next_pulse -= dt
+		for hazard: CableHazard in get_tree().get_nodes_in_group("cable_hazards"):
+			var at := hazard.touched_point(_cable.points)
+			if at < 0 or stats.is_cable_cut():
+				continue
+			_cable_hurt(hazard.cable_damage(dt, _slid(at), taut), hazard.kind, hazard.what, at)
+		if stats.is_frayed() and taut and (winching or not player.is_on_floor()):
+			_cable_hurt(STRAIN * dt, &"cut", "Strained while frayed", _cable.wear_at)
+	_was = _cable.points.duplicate()
+	_cable.wear = 1.0 - tail_part.ratio()
+	if stats.is_cable_cut():
+		_cut_at(_cable.wear_at)
+
+
+## How far this point of the cable was dragged since the last tick.
+func _slid(at: int) -> float:
+	if _was.size() != Cable.COUNT:
+		return 0.0
+	var move := _cable.points[at] - _was[at]
+	if is_anchored():
+		# New cable comes off the spool at the robot, which spreads the points out again but
+		# does not pull anything along. Only sideways movement is real.
+		move = move.slide((_cable.points[at] - _cable.points[at - 1]).normalized())
+	# A jump this big is the cable being laid out anew.
+	return move.length() if move.length() < 0.5 else 0.0
+
+
+func _cable_hurt(amount: float, kind: StringName, what: String, at: int) -> void:
+	if stats.hurt(&"tail", amount, kind, what, true) <= 0.0:
+		return
+	_cable.wear_at = clampi(at, 1, Cable.COUNT - 2)
+	if _next_pulse <= 0.0:
+		_next_pulse = WEAR_PULSE
+		_spark(_cable.points[_cable.wear_at])
+		Sfx.play("creak" if stats.is_frayed() else "fray")
+		cable_worn.emit("%s.  Cable at %d%%" % [what, ceili(stats.parts[&"tail"].health)])
+
+
+## Splits the cable in two: a stump on the robot, and the plug with whatever was left on it.
+func _cut_at(point: int) -> void:
+	var line := _cable.points
+	var stump := _trim(line.slice(0, point + 1), STUMP_LENGTH)
+	var rest := line.slice(point)
+	rest.reverse()
+	rest = _trim(rest, LOST_LENGTH)
+	_spark(line[point])
+	Sfx.play("snap")
+	player.camera.shake(0.4)
+	_head_stuck = state == State.PLUGGED
+	if state == State.CARRIED:
+		head_vel = player.velocity
+	elif state != State.FLYING and state != State.LOOSE:
+		head_vel = Vector3.ZERO
+	_come_apart(stump, rest)
+	cable_worn.emit("Your cable was cut")
+
+
+func _come_apart(stump: PackedVector3Array, rest: PackedVector3Array) -> void:
+	_set_state(State.CUT)
+	hook_body = null
+	retract_left = 0.0
+	stats.lost_head = head_pos
+	path.reset(player.attach_point(), player.attach_point())
+	_stump = maxf(_cable._length(stump), 0.3)
+	_lost = maxf(_cable._length(rest), 0.3)
+	_cable.reset(stump)
+	_lost_cable.reset(rest)
+	for end: Cable in [_cable, _lost_cable]:
+		end.wear = 1.0
+		end.wear_at = Cable.COUNT - 1
+
+
+## Picks up where a save left off: cable cut, plug lying where it fell.
+func resume_cut() -> void:
+	head_pos = stats.lost_head
+	head_vel = Vector3.ZERO
+	_head_stuck = false
+	_come_apart(PackedVector3Array([player.cable_root()]), PackedVector3Array([head_pos]))
+
+
+## Why the plug cannot be spliced back on right now, or nothing if it can.
+func splice_problem() -> String:
+	var away := head_pos.distance_to(player.attach_point())
+	if away > PICKUP_RANGE:
+		return "Cable cut: no charging.  The plug is %d cm away" % roundi(away * 10.0)
+	if stats.scrap < PlayerState.SPLICE_COST:
+		return "Splicing the plug back on takes %d scrap" % PlayerState.SPLICE_COST
+	return "" if player.is_on_floor() else "Stand still to splice the plug back on"
+
+
+func splice() -> void:
+	stats.spend_scrap(PlayerState.SPLICE_COST)
+	stats.splice()
+	_set_state(State.CARRIED)
+	head_pos = player.hand_point()
+	_cable.wear_at = Cable.COUNT / 2
+	reset_cable()
+	_spark(head_pos)
+	Sfx.play("repair")
+	Sfx.play("zap")
+
+
+func _trim(line: PackedVector3Array, most: float) -> PackedVector3Array:
+	var full := _cable._length(line)
+	if full <= most:
+		return line
+	var short := PackedVector3Array()
+	for i in Cable.COUNT:
+		short.append(_cable._along(line, most / full * i / (Cable.COUNT - 1)))
+	return short
+
+
 # --- Visuals -----------------------------------------------------------------
 
 func _update_visuals(dt: float) -> void:
@@ -469,6 +640,9 @@ func _update_visuals(dt: float) -> void:
 			if along.length() > 0.05: # Bunched up, the cable has no direction to speak of.
 				head_dir = along.normalized()
 			head_pos = end
+		State.CUT:
+			_cable.simulate(PackedVector3Array([player.cable_root()]), _stump, g, true, dt)
+			_lost_cable.simulate(PackedVector3Array([head_pos]), _lost, Vector3.DOWN * GRAVITY, true, dt)
 		State.CARRIED:
 			_cable.simulate(PackedVector3Array([player.cable_root(), head_pos]), CARRIED_LENGTH, g, false, dt)
 		_:
@@ -482,7 +656,7 @@ func _update_visuals(dt: float) -> void:
 			_cable.simulate(line, used + slack, g, false, dt)
 	_head.global_position = head_pos
 	if head_dir.length_squared() > 0.5:
-		var side := player.up
+		var side := Vector3.UP if state == State.CUT else player.up
 		if absf(head_dir.dot(side)) > 0.95:
 			side = Vector3.RIGHT if absf(head_dir.x) < 0.8 else Vector3.BACK
 		var want := Basis.looking_at(head_dir, side)
@@ -509,6 +683,36 @@ func reset_cable() -> void:
 		head_pos = player.cable_root()
 	path.reset(head_pos, player.attach_point())
 	_cable.reset(PackedVector3Array([player.cable_root(), head_pos]))
+
+
+func _spark(at: Vector3) -> void:
+	_sparks.global_position = at
+	_sparks.restart()
+
+
+func _build_sparks() -> CPUParticles3D:
+	var sparks := CPUParticles3D.new()
+	sparks.emitting = false
+	sparks.one_shot = true
+	sparks.explosiveness = 0.9
+	sparks.amount = 16
+	sparks.lifetime = 0.45
+	sparks.local_coords = false
+	sparks.spread = 180.0
+	sparks.initial_velocity_min = 1.0
+	sparks.initial_velocity_max = 3.5
+	sparks.gravity = Vector3.DOWN * 9.0
+	var bit := BoxMesh.new()
+	bit.size = Vector3.ONE * 0.035
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.8, 0.4)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.65, 0.25)
+	mat.emission_energy_multiplier = 3.0
+	bit.material = mat
+	sparks.mesh = bit
+	return sparks
 
 
 func _build_head() -> Node3D:

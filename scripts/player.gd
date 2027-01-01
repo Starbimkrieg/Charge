@@ -131,7 +131,7 @@ func _physics_process(dt: float) -> void:
 	_run_faults(dt)
 	aiming = mode == Mode.NORMAL and tail.state == Tail.State.CARRIED and not hands_off \
 			and Input.is_action_pressed("aim")
-	aim_target = camera.aim_point(stats.cable_length)
+	aim_target = camera.aim_point(stats.usable_cable())
 	match mode:
 		Mode.NORMAL:
 			if not hands_off:
@@ -178,6 +178,9 @@ func _read_buttons() -> void:
 					tail.lift()
 				elif tail.state == Tail.State.LOOSE:
 					tail.release()
+			Tail.State.CUT:
+				if tail.splice_problem() == "":
+					tail.splice()
 	if Input.is_action_just_pressed("fire") and tail.state == Tail.State.CARRIED:
 		var near := nearby_socket()
 		if near and not aiming:
@@ -573,6 +576,8 @@ func _mantle(dt: float) -> void:
 func repair_problem(id: StringName) -> String:
 	if stats.repair_cost(id) == 0:
 		return "Nothing to repair"
+	if id == &"tail" and stats.is_cable_cut():
+		return "Cut. Stand by the plug and press E to splice it"
 	if stats.parts[id].health <= 0.0 and not is_charging():
 		return "Broken. Plug into a socket to repair it"
 	if stats.scrap == 0:
@@ -613,6 +618,9 @@ func _slam(dt: float) -> void:
 	# Wind up overhead, then bring it down hard.
 	var overhead := global_position + _head_from + up * 0.15 * sin(t * PI) + socket.global_basis.z * 0.2 * t
 	tail.after_move(dt)
+	if tail.state == Tail.State.CUT:
+		mode = Mode.NORMAL
+		return
 	tail.head_pos = overhead.lerp(socket.plug_point(), pow(clampf((t - 0.6) / 0.4, 0.0, 1.0), 3.0))
 	if t >= 1.0:
 		_plug_in()
@@ -623,6 +631,10 @@ func _plug_in() -> void:
 	_airborne = false
 	if socket.gives_power and (socket.is_refuge or home_socket == null):
 		home_socket = socket
+	if stats.is_cable_cut():
+		# A save from right after the cable was cut.
+		tail.resume_cut()
+		return
 	tail.plug_into(socket)
 	socket.surge()
 	camera.shake(0.45)

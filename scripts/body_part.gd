@@ -27,13 +27,17 @@ func ratio() -> float:
 	return health / 100.0
 
 
-func hurt(amount: float, kind: StringName, what: String) -> float:
+## With `ongoing`, damage that keeps coming from one thing counts as a single hit in the history.
+func hurt(amount: float, kind: StringName, what: String, ongoing := false) -> float:
 	var dealt := minf(amount * multipliers.get(kind, 0.0), health)
 	if dealt <= 0.0:
 		return 0.0
 	health -= dealt
 	if health < 0.5:
 		health = 0.0
+	if ongoing and not history.is_empty() and history[0].what == what:
+		history[0].amount += dealt
+		return dealt
 	history.push_front({"what": what, "amount": dealt})
 	history.resize(mini(history.size(), HISTORY))
 	return dealt

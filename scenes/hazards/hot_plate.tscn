@@ -1,0 +1,37 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/grey_block.gd" id="1_block"]
+[ext_resource type="Script" path="res://scripts/cable_hazard.gd" id="2_hazard"]
+
+[node name="HotPlate" type="Node3D"]
+
+[node name="Base" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.15, 0)
+collision_mask = 0
+script = ExtResource("1_block")
+size = Vector3(2.6, 0.3, 2.6)
+color = Color(0.2, 0.2, 0.22, 1)
+
+[node name="Ring" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0)
+collision_mask = 0
+script = ExtResource("1_block")
+size = Vector3(2, 0.1, 2)
+color = Color(1, 0.28, 0.08, 1)
+surface = &"hot"
+glow = 1.6
+
+[node name="Heat" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+script = ExtResource("2_hazard")
+size = Vector3(2, 0.2, 2)
+kind = &"heat"
+what = "Burned on a hot plate"
+per_second = 22.0
+burns = 10.0
+
+[node name="Glow" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+light_color = Color(1, 0.4, 0.15, 1)
+light_energy = 1.5
+omni_range = 4.5
