@@ -16,6 +16,7 @@ var _contacts := WARM
 var _contact_glow := 4.0
 
 var _light: OmniLight3D
+var _contact_materials: Array[StandardMaterial3D] = []
 var _surge := 0.0
 
 
@@ -23,7 +24,7 @@ func _ready() -> void:
 	add_to_group("sockets")
 	_add_box(Vector3(0.9, 1.1, 0.06), Vector3.ZERO, Color(0.42, 0.4, 0.36), 0.0)
 	for x in [-0.15, 0.15]:
-		_add_box(Vector3(0.09, 0.3, 0.02), Vector3(x, 0, 0.035), _contacts, _contact_glow)
+		_contact_materials.append(_add_box(Vector3(0.09, 0.3, 0.02), Vector3(x, 0, 0.035), _contacts, _contact_glow))
 	_light = OmniLight3D.new()
 	_light.light_color = WARM
 	# The brightest thing in a dark room, so it can be found from far away.
@@ -67,7 +68,7 @@ func stand_point(up: Vector3) -> Vector3:
 	return global_position + global_basis.z * 0.75 - up * 0.75
 
 
-func _add_box(size: Vector3, at: Vector3, color: Color, emission: float) -> void:
+func _add_box(size: Vector3, at: Vector3, color: Color, emission: float) -> StandardMaterial3D:
 	var box := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = size
@@ -81,3 +82,4 @@ func _add_box(size: Vector3, at: Vector3, color: Color, emission: float) -> void
 	box.material_override = mat
 	box.position = at
 	add_child(box)
+	return mat

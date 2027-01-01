@@ -245,7 +245,9 @@ func test_light_follows_the_battery() -> void:
 func test_only_power_shines_warm() -> void:
 	await steps(4)
 	for s: Socket in get_tree().get_nodes_in_group("sockets"):
-		if s.gives_power:
+		if s is FaultySocket:
+			check(s._light.light_energy > 1.0, "%s surges with light" % s.name)
+		elif s.gives_power:
 			check(s._light.light_energy > 2.0, "%s is lit" % s.name)
 		else:
 			check(s._light.light_energy == 0.0, "%s has no power, so it is dark" % s.name)
@@ -1905,3 +1907,71 @@ func test_cut_cable_is_saved() -> void:
 	SaveGame.write(data)
 	await _fresh(true)
 	check(is_equal_approx(p.stats.usable_cable(), 6.0), "older saves still load")
+
+
+# --- Broken sockets ----------------------------------------------------------
+
+func test_a_fuse_restores_a_dead_socket() -> void:
+	var s: FaultySocket = level.get_node("Sockets/GapSocket")
+	await steps(4)
+	check(s._light.light_energy == 0.0, "a dead socket is dark")
+	await place(s.stand_point(Vector3.UP) + Vector3(0, 0.05, 0.3))
+	await tap("interact")
+	check(p.nearby_socket() == null and not s.restored, "it takes no plug, and no fuse the robot does not have")
+	check("needs a fuse" in s.interact_prompt(p), "and says what it needs")
+	await place(level.get_node("Fuses/CuttingBoard").global_position + Vector3(0, 0.05, 0))
+	check(p.stats.fuses == 1 and not level.get_node("Fuses/CuttingBoard").visible, "picks up the fuse on the cutting board")
+	await place(s.stand_point(Vector3.UP) + Vector3(0, 0.05, 0.3))
+	await tap("interact")
+	check(s.restored and p.stats.fuses == 0, "F fits it")
+	check(s._light.light_energy > 2.0, "and the socket lights up")
+	await tap("plug")
+	p.stats.battery = 20.0
+	await tap("fire")
+	await seconds(1.0)
+	check(p.is_charging() and p.stats.battery > 25.0, "it charges like any other")
+	await _fresh(true)
+	s = level.get_node("Sockets/GapSocket")
+	check(p.is_charging() and p.socket == s and s.restored, "after quitting, the robot wakes there, still repaired")
+	check(p.stats.fuses == 0 and not level.get_node("Fuses/CuttingBoard").visible, "and the fuse stays spent")
+	check(not level.get_node("Sockets/FrontSocket").restored, "the other dead socket is still dead")
+
+
+func test_running_out_keeps_fuses() -> void:
+	p.stats.add_fuse()
+	await place(Vector3(0, 0.05, 4))
+	p.stats.battery = 0.01
+	await seconds(4.0)
+	check(p.is_charging() and p.stats.fuses == 1, "fuses are not dropped")
+	await _fresh(true)
+	check(p.stats.fuses == 1, "and are saved")
+	# A save from before fuses.
+	progress().save()
+	var data := SaveGame.read()
+	data.robot.erase("fuses")
+	data.world.erase("Sockets/GapSocket")
+	SaveGame.write(data)
+	await _fresh(true)
+	check(p.stats.fuses == 0 and not level.get_node("Sockets/GapSocket").restored, "older saves still load")
+
+
+func test_surging_sockets_throw_the_robot_off() -> void:
+	for path in ["Sockets/SurgingCounter", "Sockets/SurgingIsland", "Sockets/SurgingCorner"]:
+		var s: FaultySocket = level.get_node(path)
+		var home := p.home_socket
+		await place(s.stand_point(Vector3.UP) + s.global_basis.z * 0.3 + Vector3(0, 0.05, 0))
+		p.stats.repair_fully()
+		p.stats.battery = 50.0
+		await tap("plug")
+		check(p.nearby_socket() == s and "shock" in s.plug_prompt(), "%s warns first" % s.name)
+		await tap("fire")
+		check(await until(func(): return p.mode == Player.Mode.TUMBLING, 1.5), "plugging in throws the robot off")
+		check(p.stats.parts[&"internals"].health == 100.0 - FaultySocket.SHOCK_DAMAGE, "and shocks it, once")
+		check(await until(func(): return p.mode == Player.Mode.NORMAL, 4.0), "it gets back up at %s" % p.global_position)
+		check(p.global_position.y > s.global_position.y - 1.5, "without being thrown off the edge")
+		check(p.stats.battery < 50.0 and p.home_socket == home, "with no charge, and it will not wake up there")
+		p.stats.add_fuse()
+		await place(s.stand_point(Vector3.UP) + Vector3(0, 0.05, 0))
+		await tap("interact")
+		check(not s.restored and p.stats.fuses == 1, "a fuse does not help")
+		p.stats.fuses = 0
