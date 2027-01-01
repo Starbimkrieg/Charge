@@ -79,6 +79,15 @@ A cut cable cannot charge, throw or swing. Walk to the plug and press E to splic
 3 scrap. Each splice costs 15 cm of cable until the tail is repaired to 100%. Running out of charge
 also gets you a splice, along with the usual loss of scrap.
 
+## Broken sockets
+
+- **Dead** sockets are dark. Stand in front of one and press F to fit a fuse. From then on it is a
+  normal socket: it charges, saves, and the robot can wake up there.
+- **Surging** sockets flicker and spark. Plugging in shocks the robot's internals and throws it off.
+  Nothing in the game can repair them yet.
+
+There are two dead sockets and two fuses in the kitchen. Running out of charge does not cost fuses.
+
 ## Where things are
 
 | File | What it does |
@@ -102,6 +111,8 @@ also gets you a splice, along with the usual loss of scrap.
 | `scripts/camera_rig.gd` | Third-person camera |
 | `scripts/grey_block.gd` | Resizable building block, with its surface and whether it can be hooked |
 | `scripts/floor_polisher.gd` | The floor polisher. **Tune its speed, senses and damage at the top** |
+| `scripts/faulty_socket.gd` | Dead and surging sockets. Set `fault` on each one. `restore()` repairs it for good |
+| `scripts/fuse_pickup.gd` | A fuse lying in the level |
 | `scripts/dock_socket.gd` | A socket that belongs to another robot. Charges, but you never wake up there |
 | `scenes/polisher_den.tscn` | The polisher, its dock, its rounds and the cover around them |
 | `scenes/kitchen.tscn` | The level |

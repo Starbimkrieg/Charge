@@ -7,6 +7,8 @@ signal part_hurt(part: BodyPart, amount: float)
 signal upgrade_unlocked(id: StringName)
 ## Carries the new total.
 signal scrap_changed(amount: int)
+## Carries the new total.
+signal fuses_changed(amount: int)
 
 ## Broken legs and tail are patched up to this much when the robot wakes at a socket.
 const WAKE_MINIMUM := 30.0
@@ -43,6 +45,8 @@ const GROWABLE: Array[StringName] = [&"max_battery", &"cable_length", &"retract_
 @export var throw_speed := 18.0
 
 var scrap := 0
+## Each one restores a dead socket. Kept when the robot runs out of charge.
+var fuses := 0
 ## Cable lost to splices. Comes back when the tail is fully repaired.
 var cable_lost := 0.0
 ## Where the plug lies while the cable is cut.
@@ -152,6 +156,20 @@ func spend_scrap(amount: int) -> bool:
 	return true
 
 
+func add_fuse() -> void:
+	fuses += 1
+	fuses_changed.emit(fuses)
+
+
+## False, and nothing is taken, when there is none.
+func spend_fuse() -> bool:
+	if fuses <= 0:
+		return false
+	fuses -= 1
+	fuses_changed.emit(fuses)
+	return true
+
+
 ## Scrap needed to make a part as good as new.
 func repair_cost(id: StringName) -> int:
 	return ceili((100.0 - parts[id].health) / SCRAP_HEALTH)
@@ -197,7 +215,7 @@ func save_state() -> Dictionary:
 	var grown := {}
 	for stat in GROWABLE:
 		grown[stat] = get(stat) - _starting[stat]
-	return {"battery": battery, "scrap": scrap, "upgrades": upgrades.duplicate(), "parts": body, "grown": grown,
+	return {"battery": battery, "scrap": scrap, "fuses": fuses, "upgrades": upgrades.duplicate(), "parts": body, "grown": grown,
 			"cable_lost": cable_lost, "lost_head": [lost_head.x, lost_head.y, lost_head.z]}
 
 
@@ -207,6 +225,7 @@ func load_state(state: Dictionary) -> void:
 		set(stat, _starting[stat] + state.grown.get(stat, 0.0))
 	battery = clampf(state.battery, 0.0, max_battery)
 	scrap = maxi(int(state.scrap), 0)
+	fuses = maxi(int(state.get("fuses", 0)), 0)
 	# A new array, because copies of this resource share the old one.
 	upgrades = []
 	for id: String in state.upgrades:

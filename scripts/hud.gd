@@ -8,7 +8,7 @@ const START_OVER_TIME := 1.5
 const HELP := """Tab  body status and repair
 WASD  move        Mouse  look        Space  jump
 E  lift the plug / put it down / let go / splice it back on
-F  trade
+F  trade, or fit a fuse in a dead socket
 Left click  throw, or slam into a nearby socket
 Right click (hold)  aim
 Left click (hold) while hooked  pull
@@ -34,6 +34,7 @@ var _info_time := 0.0
 var _scrap := Label.new()
 var _had_scrap := 0
 var _body := RobotDiagram.new()
+var _had_fuses := 0
 ## Seconds R has been held, or below zero when it is not down.
 var _restart := -1.0
 var _news_time := 0.0
@@ -83,6 +84,7 @@ func _ready() -> void:
 	player.landed.connect(_on_landed)
 	player.tail.cable_worn.connect(say)
 	player.stats.scrap_changed.connect(_on_scrap_changed)
+	player.stats.fuses_changed.connect(_on_fuses_changed)
 	player.stats.upgrade_unlocked.connect(_on_upgrade)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -120,6 +122,9 @@ func _process(delta: float) -> void:
 	_prompt.text = _prompt_text()
 	_had_scrap = player.stats.scrap
 	_scrap.text = "Scrap  %d" % _had_scrap
+	if player.stats.fuses > 0:
+		_scrap.text += "     Fuses  %d" % player.stats.fuses
+	_had_fuses = player.stats.fuses
 	_hold_restart(delta)
 	if _prompt.text == "" and not player.hands_off:
 		_prompt.text = _interact_text()
@@ -155,6 +160,10 @@ func _hold_restart(delta: float) -> void:
 func _on_scrap_changed(total: int) -> void:
 	if total > _had_scrap:
 		say("Picked up %d scrap" % (total - _had_scrap))
+
+
+func _on_fuses_changed(total: int) -> void:
+	say("Got a fuse. It can restore a dead socket" if total > _had_fuses else "Socket restored")
 
 
 func _prompt_text() -> String:

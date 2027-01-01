@@ -16,6 +16,8 @@
 [ext_resource type="Script" path="res://scripts/upgrade_pickup.gd" id="9_mgft1"]
 [ext_resource type="PackedScene" path="res://scenes/vending_robot.tscn" id="9_vend"]
 [ext_resource type="PackedScene" path="res://scenes/polisher_den.tscn" id="13_den"]
+[ext_resource type="Script" path="res://scripts/faulty_socket.gd" id="14_fault"]
+[ext_resource type="Script" path="res://scripts/fuse_pickup.gd" id="15_fuse"]
 
 [sub_resource type="Environment" id="Environment_88wuv"]
 background_mode = 1
@@ -331,6 +333,39 @@ script = ExtResource("2_mwmjw")
 [node name="FridgeSocket" type="Node3D" parent="Sockets"]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -15.96, 18.75, 14)
 script = ExtResource("2_mwmjw")
+
+[node name="GapSocket" type="Node3D" parent="Sockets"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.25, 0.75, -9.96)
+script = ExtResource("14_fault")
+
+[node name="FrontSocket" type="Node3D" parent="Sockets"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 2, 0.75, 17.96)
+script = ExtResource("14_fault")
+
+[node name="SurgingCounter" type="Node3D" parent="Sockets"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.5, 9.75, -9.96)
+script = ExtResource("14_fault")
+fault = 1
+
+[node name="SurgingIsland" type="Node3D" parent="Sockets"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.5, 9.05, -9.96)
+script = ExtResource("14_fault")
+fault = 1
+
+[node name="SurgingCorner" type="Node3D" parent="Sockets"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 27.96, 0.75, 16.5)
+script = ExtResource("14_fault")
+fault = 1
+
+[node name="Fuses" type="Node3D" parent="."]
+
+[node name="CuttingBoard" type="Node3D" parent="Fuses"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.6, 9.3, -6.4)
+script = ExtResource("15_fuse")
+
+[node name="FridgeTop" type="Node3D" parent="Fuses"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 18, 15.8)
+script = ExtResource("15_fuse")
 
 [node name="Hazards" type="Node3D" parent="."]
 
