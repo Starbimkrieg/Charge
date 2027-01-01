@@ -57,7 +57,7 @@ var parts := {
 	&"hull": BodyPart.new(&"hull", "Hull", "The outer shell. Everything inside relies on it.", "Falls, molten metal, heat", {&"impact": 1.0, &"heat": 1.0}),
 	&"internals": BodyPart.new(&"internals", "Internals", "Boards, wiring and motors.", "Hard falls, bad landings", {&"impact": 1.0, &"shock": 1.0}),
 	&"battery": BodyPart.new(&"battery", "Battery", "Health, stamina and fuel in one box.", "Overcharging, stray wires", {&"shock": 1.0}),
-	&"legs": BodyPart.new(&"legs", "Legs", "They take the hit when the robot can brace.", "Falls, crushing", {&"impact": 1.0}),
+	&"legs": BodyPart.new(&"legs", "Legs", "They take the hit when the robot can brace.", "Falls, crushing, hot surfaces", {&"impact": 1.0, &"heat": 1.0}),
 	&"tail": BodyPart.new(&"tail", "Charger tail", "Cable, winch and plug. The lifeline.", "Cutting, fraying, heat, water", {&"cut": 1.0, &"heat": 1.0, &"water": 1.0}),
 }
 

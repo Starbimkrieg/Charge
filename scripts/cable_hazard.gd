@@ -10,6 +10,8 @@ extends Node3D
 @export var kind := &"cut"
 ## For the damage history and the message on screen, such as "Cut on a knife".
 @export var what := ""
+## Burns the robot and the cable by this much. See Heat for what each level does.
+@export var heat := Heat.Level.NONE
 
 @export_group("Cable")
 ## Goes straight through, whatever state the cable is in.
@@ -22,14 +24,14 @@ extends Node3D
 @export var when_taut := 0.0
 
 @export_group("Robot")
-## Hull damage per second.
-@export var burns := 0.0
 ## Hull damage for one hit, which also throws the robot off its feet.
 @export var hits := 0.0
 
 ## How far outside the box the cable already touches it, and how far the robot's middle does.
 const CABLE_REACH := 0.1
 const ROBOT_REACH := 0.55
+## Heat only burns what touches it, so this is measured from the feet.
+const FOOT_REACH := 0.2
 
 var _rest := 0.0
 
@@ -52,20 +54,20 @@ func touched_point(points: PackedVector3Array) -> int:
 func cable_damage(dt: float, slid: float, taut: bool) -> float:
 	if severs:
 		return 1000.0
-	return per_second * dt + per_unit * slid + (when_taut * dt if taut else 0.0)
+	return (per_second + Heat.CABLE[heat]) * dt + per_unit * slid + (when_taut * dt if taut else 0.0)
 
 
 func _physics_process(dt: float) -> void:
-	if Engine.is_editor_hint() or (burns <= 0.0 and hits <= 0.0):
+	if Engine.is_editor_hint() or (heat == Heat.Level.NONE and hits <= 0.0):
 		return
 	_rest = maxf(_rest - dt, 0.0)
 	var player := get_tree().get_first_node_in_group("player") as Player
-	if player == null or player.mode == Player.Mode.ASLEEP \
-			or not _box(ROBOT_REACH).has_point(to_local(player.attach_point())):
+	if player == null or player.mode == Player.Mode.ASLEEP:
 		return
-	if burns > 0.0:
-		player.stats.hurt(&"hull", burns * dt, kind, what, true)
-	if hits > 0.0 and _rest <= 0.0 and player.mode == Player.Mode.NORMAL:
+	if heat != Heat.Level.NONE and _box(FOOT_REACH).has_point(to_local(player.global_position)):
+		Heat.burn(player, heat, dt, what)
+	if hits > 0.0 and _rest <= 0.0 and player.mode == Player.Mode.NORMAL \
+			and _box(ROBOT_REACH).has_point(to_local(player.attach_point())):
 		_rest = 1.0
 		player.stats.hurt(&"hull", hits, &"impact", what)
 		var away := (player.attach_point() - global_position).slide(player.up).normalized()

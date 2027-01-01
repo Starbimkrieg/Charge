@@ -56,8 +56,11 @@ plugging in afterwards, saves the repaired robot. Switching it off in the air dr
 Three hazards on the floor around the start socket are there to test this:
 
 - **Knife:** dragging cable across the edge frays it. Pulled tight, it is cut in about two seconds.
-- **Hot plate:** melts cable lying on it in about four seconds, and burns the hull.
+- **Hot plate:** melts cable lying on it in about four seconds, and burns whatever touches it: the legs,
+  or the hull once the robot is down.
 - **Slicer:** cuts any cable at once, and throws the robot if it gets too close.
+
+Every hot thing has a heat level, from a warm radiator to molten metal. The hot plate is the middle one.
 
 A worn cable charges slowly. Below 30% it also wears out while swinging or winching, and can snap.
 A healthy cable never does.
@@ -80,6 +83,7 @@ also gets you a splice, along with the usual loss of scrap.
 | `scripts/tail.gd` | The tail: throwing, catching, pulling, letting go |
 | `scripts/cable_path.gd` | Keeps the cable solid: which corners and bars it is bent around |
 | `scripts/cable.gd` | The visible cable. Hazards damage what you can see |
+| `scripts/heat.gd` | The heat scale shared by all hazards. **Tune how dangerous heat is here** |
 | `scripts/cable_hazard.gd` | A zone that damages the cable. **Tune each hazard in `scenes/hazards`** |
 | `scripts/status_screen.gd` | The Tab screen and repairing. The picture itself is `robot_diagram.gd` |
 | `scripts/player.gd` | Movement, falling, landing, climbing ledges, magnetic feet, sockets. Fall damage numbers are at the top |

@@ -27,8 +27,7 @@ script = ExtResource("2_hazard")
 size = Vector3(2, 0.2, 2)
 kind = &"heat"
 what = "Burned on a hot plate"
-per_second = 22.0
-burns = 10.0
+heat = 3
 
 [node name="Glow" type="OmniLight3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)

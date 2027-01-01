@@ -1552,13 +1552,40 @@ func test_knife_frays_then_cuts() -> void:
 	check(t.head_pos.distance_to(bar.global_position) < 1.5, "the plug stays on that side")
 
 
-func test_hot_plate_melts_cable_and_hull() -> void:
+func test_hot_plate_burns_what_touches_it() -> void:
 	var plate := hazard("HotPlate").global_position
+	await place(plate + Vector3(1.9, 0.05, 0))
+	await seconds(0.5)
+	check(p.stats.health(&"legs") == 1.0, "standing beside it does nothing")
 	await place(plate + Vector3(0, 0.45, 0))
-	check(p.stats.parts[&"hull"].health < 100.0, "standing on it burns the hull")
-	check(tail_health() < 100.0, "and the tail lying on it")
+	await seconds(1.0)
+	var legs: float = 1.0 - p.stats.health(&"legs")
+	var hull: float = 1.0 - p.stats.health(&"hull")
+	check(legs > 0.1 and legs > hull * 2.0 and hull > 0.0, "the legs on it take most of the heat (legs -%.0f%%, hull -%.0f%%)" % [legs * 100, hull * 100])
+	check(p.stats.parts[&"legs"].history.size() == 1 and "hot plate" in p.stats.parts[&"legs"].history[0].what, "logged as one burn")
+	check(tail_health() < 100.0, "and the tail lying on it burns too")
 	check(await until(func(): return t.state == Tail.State.CUT, 6.0), "the cable melts through")
-	check(p.stats.parts[&"hull"].health > 30.0, "before the hull is gone (%.0f%%)" % p.stats.parts[&"hull"].health)
+	check(p.stats.health(&"legs") > 0.0, "before the legs are gone (%.0f%%)" % p.stats.parts[&"legs"].health)
+	p.stats.parts[&"legs"].health = 0.0
+	hull = p.stats.health(&"hull")
+	await seconds(1.0)
+	check(hull - p.stats.health(&"hull") > 0.15, "with no legs left, the hull lies in it")
+
+
+func test_heat_varies_by_hazard() -> void:
+	var zone: CableHazard = hazard("HotPlate").get_node("Heat")
+	check(zone.heat == Heat.Level.BURNING, "the hot plate is in the middle of the scale")
+	var ruined_in := []
+	for level_of_heat: Heat.Level in [Heat.Level.WARM, Heat.Level.BURNING, Heat.Level.MOLTEN]:
+		p.stats.repair_fully()
+		await place(zone.global_position + Vector3(0, -0.1, 0))
+		p.stats.repair_fully()
+		zone.heat = level_of_heat
+		await seconds(0.25)
+		ruined_in.append(100.0 - p.stats.parts[&"legs"].health)
+		zone.heat = Heat.Level.NONE
+	check(ruined_in[0] < ruined_in[1] * 0.5 and ruined_in[2] > ruined_in[1] * 5.0, "a quarter second costs the legs %.0f%%, %.0f%% or %.0f%%" % ruined_in)
+	check(t.state == Tail.State.CUT, "molten metal goes through cable at once")
 
 
 func test_slicer_cuts_at_once_and_knocks() -> void:

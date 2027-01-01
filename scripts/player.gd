@@ -104,6 +104,11 @@ func hand_point() -> Vector3:
 	return global_position + up * (0.75 if stats.legs_broken() else 1.3)
 
 
+## The part that touches whatever the robot is on: its feet, or its belly when it is down.
+func contact_part() -> StringName:
+	return &"hull" if stats.legs_broken() or mode == Mode.TUMBLING else &"legs"
+
+
 func is_charging() -> bool:
 	return tail.state == Tail.State.PLUGGED and socket.gives_power
 
