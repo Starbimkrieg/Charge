@@ -22,6 +22,10 @@ fight it. Stay out of its headlight, hide behind things or in the cardboard box,
 or step aside when it revs up so it crashes and stuns itself. You can steal charge from its dock,
 but it hears the plug go in, and you will not wake up there.
 
+Mind your cable: if it drives over it, it eats it and winds you in for a hit. Press E fast to tear
+loose. A small block under its brushes does the opposite and knocks it out for a few seconds, so hook
+one and drag it across its path. The handle on its back can be hooked too.
+
 | Control | Action |
 | --- | --- |
 | WASD / mouse | Move / look |

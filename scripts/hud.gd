@@ -167,6 +167,8 @@ func _prompt_text() -> String:
 				return player.nearby_socket().plug_prompt()
 			return "Falling with the plug: throw it!" if not player.is_on_floor() else ""
 		Tail.State.HOOKED:
+			if tail.jaws:
+				return "Your cable is caught!  Press E fast to tear it loose"
 			if tail.retract_left <= 0.0:
 				return "Winch is at its limit"
 			return "Hold left click to pull.  Space or E to let go"

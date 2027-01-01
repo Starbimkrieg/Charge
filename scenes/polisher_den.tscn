@@ -5,6 +5,8 @@
 [ext_resource type="Script" path="res://scripts/grey_block.gd" id="3_block"]
 [ext_resource type="Script" path="res://scripts/scrap_pile.gd" id="4_scrap"]
 
+[ext_resource type="Script" path="res://scripts/prop.gd" id="5_prop"]
+
 [sub_resource type="StandardMaterial3D" id="clean"]
 albedo_color = Color(0.4, 0.43, 0.44, 1)
 roughness = 0.3
@@ -84,6 +86,33 @@ collision_mask = 0
 script = ExtResource("3_block")
 size = Vector3(2.4, 5, 2.4)
 color = Color(0.25, 0.35, 0.33, 1)
+
+[node name="BlockByTheTin" type="RigidBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.65, 0.37, 2.1)
+collision_layer = 2
+collision_mask = 7
+mass = 1.5
+script = ExtResource("5_prop")
+size = Vector3(0.7, 0.7, 0.7)
+color = Color(0.75, 0.25, 0.18, 1)
+
+[node name="BlockByTheCrate" type="RigidBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.65, 0.37, -1.1)
+collision_layer = 2
+collision_mask = 7
+mass = 1.5
+script = ExtResource("5_prop")
+size = Vector3(0.7, 0.7, 0.7)
+color = Color(0.2, 0.42, 0.7, 1)
+
+[node name="BlockByTheIsland" type="RigidBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.05, 0.37, -8.2)
+collision_layer = 2
+collision_mask = 7
+mass = 1.5
+script = ExtResource("5_prop")
+size = Vector3(0.7, 0.7, 0.7)
+color = Color(0.8, 0.65, 0.2, 1)
 
 [node name="Scrap" type="Node3D" parent="."]
 

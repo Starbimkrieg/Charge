@@ -170,7 +170,10 @@ func _read_buttons() -> void:
 				if is_on_floor():
 					tail.stow()
 			Tail.State.HOOKED:
-				tail.release()
+				if tail.jaws:
+					tail.tug()
+				else:
+					tail.release()
 			Tail.State.PLUGGED:
 				unplug()
 			Tail.State.STOWED, Tail.State.LOOSE:
@@ -229,7 +232,7 @@ func _move(dt: float) -> void:
 			floor_snap_length = 0.0
 			velocity += up * ((CARRY_JUMP_SPEED if carrying else JUMP_SPEED) * sqrt(stats.jump_factor()) - rise)
 			Sfx.play("release")
-		elif tail.state == Tail.State.HOOKED:
+		elif tail.state == Tail.State.HOOKED and not tail.jaws:
 			# Let go mid-swing, with a small kick so a good release feels good.
 			tail.release()
 			velocity += up * 3.0
