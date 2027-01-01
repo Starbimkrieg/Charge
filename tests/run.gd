@@ -1072,6 +1072,103 @@ func test_magnet_cable_stays_solid() -> void:
 	check(clips[0] == 0, "cable never passes through the edge (%d bad ticks)" % clips[0])
 
 
+# --- Testing mode ------------------------------------------------------------
+
+func release_key(code: Key) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	Input.parse_input_event(e)
+	await steps(2)
+
+
+func tap_testing_key() -> void:
+	await press_key(KEY_QUOTELEFT)
+	await release_key(KEY_QUOTELEFT)
+
+
+func test_testing_mode_repairs_and_flies() -> void:
+	await place(Vector3(0, 0.05, 4))
+	for id in p.stats.parts:
+		p.stats.hurt(id, 200.0, &"impact", "test")
+		p.stats.parts[id].health = 0.0
+	p.stats.battery = 5.0
+	await tap_testing_key()
+	check(p.mode == Player.Mode.FLYING, "backtick switches it on")
+	check(p.stats.parts.values().all(func(part): return part.health == 100.0), "repairs every part")
+	check(p.stats.battery == p.stats.max_battery, "fills the battery")
+	Input.action_press("jump")
+	await seconds(1.0)
+	Input.action_release("jump")
+	await seconds(0.3)
+	var at := p.global_position
+	check(at.y > 8.0, "Space flies up (%.1f)" % at.y)
+	await seconds(1.0)
+	check(p.global_position.distance_to(at) < 0.01, "hovers when nothing is pressed")
+	check(p.stats.battery == p.stats.max_battery, "without using charge")
+	Input.action_press("move_forward")
+	await seconds(0.5)
+	Input.action_release("move_forward")
+	check(at.z - p.global_position.z > 3.0, "flies where the camera faces")
+	await press_key(KEY_SHIFT)
+	await seconds(1.5)
+	await release_key(KEY_SHIFT)
+	check(p.global_position.y < 0.1 and p.global_position.y > -0.05, "Shift flies down, and the floor is solid")
+	check(p.stats.health(&"legs") == 1.0, "touching down does no damage")
+
+
+func test_testing_mode_reaches_the_fridge_top() -> void:
+	await place(Vector3(-6, 0.05, 14), Vector3.LEFT)
+	await tap_testing_key()
+	Input.action_press("jump")
+	await until(func(): return p.global_position.y > 18.3)
+	Input.action_release("jump")
+	Input.action_press("move_forward")
+	await until(func(): return p.global_position.x < -12.5)
+	Input.action_release("move_forward")
+	await tap_testing_key()
+	await seconds(1.0)
+	check(p.mode == Player.Mode.NORMAL and p.is_on_floor() and p.global_position.y > 17.9, "switching off lands on top")
+	check(p.stats.health(&"legs") == 1.0, "a short drop is free")
+
+
+func test_testing_mode_works_from_any_state() -> void:
+	await tap_testing_key()
+	check(p.mode == Player.Mode.FLYING and not p.is_charging(), "unplugs")
+	Input.action_press("jump")
+	await seconds(1.0)
+	Input.action_release("jump")
+	check(p.global_position.y > 6.0 and t.state == Tail.State.STOWED, "and the cable does not hold it back")
+	await tap_testing_key()
+	check(await until(func(): return p.is_on_floor(), 3.0) and p.stats.health(&"legs") < 1.0, "switching off high up is a real fall")
+	await place(Vector3(0, 0.05, 4))
+	await tap("plug")
+	await tap_testing_key()
+	check(t.state == Tail.State.STOWED, "puts the carried plug away")
+	await tap_testing_key()
+	p._start_tumble()
+	await steps(5)
+	await tap_testing_key()
+	check(p.mode == Player.Mode.FLYING and not p.robot._tumbling, "recovers from a tumble")
+	await tap_testing_key()
+	p.stats.spend(1000.0)
+	await seconds(0.5)
+	check(p.mode == Player.Mode.ASLEEP, "asleep with an empty battery")
+	await tap_testing_key()
+	await seconds(3.5)
+	check(p.mode == Player.Mode.FLYING and p.global_position.x > -5.0, "wakes up on the spot")
+	check(p.stats.battery == p.stats.max_battery, "fully charged")
+
+
+func test_testing_mode_lets_go_of_walls() -> void:
+	p.stats.unlock(&"magnetic_feet")
+	await place(Vector3(-8.5, 0.05, 13), Vector3.LEFT)
+	Input.action_press("move_forward")
+	var up_wall := await until(func(): return p.gripping and p.global_position.y > 2.0)
+	Input.action_release("move_forward")
+	await tap_testing_key()
+	check(up_wall and not p.gripping and p.up == Vector3.UP and p.mode == Player.Mode.FLYING, "flies upright off a wall")
+
+
 # --- Vending robot -----------------------------------------------------------
 
 func press_key(code: Key) -> void:

@@ -7,7 +7,7 @@ signal landed(report: Dictionary)
 signal slept
 signal woke
 
-enum Mode { NORMAL, SLAMMING, MANTLING, TUMBLING, ASLEEP }
+enum Mode { NORMAL, SLAMMING, MANTLING, TUMBLING, ASLEEP, FLYING }
 
 const MASS := 5.0
 const GRAVITY := 24.0
@@ -19,6 +19,8 @@ const SOCKET_RANGE := 2.4
 ## Hopping off a wall: how fast, and how long before the magnets can grip again.
 const LET_GO_SPEED := 5.0
 const REGRIP_DELAY := 0.35
+## Testing mode only.
+const FLY_SPEED := 10.0
 
 ## Drops up to this height are free. A standing jump is about 1.6, so jumping never hurts.
 const SAFE_FALL := 2.0
@@ -119,10 +121,12 @@ func grip_point() -> Vector3:
 # --- Main loop ---------------------------------------------------------------
 
 func _physics_process(dt: float) -> void:
+	if Input.is_action_just_pressed("testing_mode"):
+		_set_flying(mode != Mode.FLYING)
 	_align()
 	if tail.state == Tail.State.PLUGGED:
 		socket.exchange(self, dt)
-	if not is_charging() and mode != Mode.ASLEEP:
+	if not is_charging() and mode not in [Mode.ASLEEP, Mode.FLYING]:
 		stats.spend(stats.idle_drain * stats.drain_factor() * dt)
 	_run_faults(dt)
 	aiming = mode == Mode.NORMAL and tail.state == Tail.State.CARRIED and not hands_off \
@@ -142,6 +146,8 @@ func _physics_process(dt: float) -> void:
 			_mantle(dt)
 		Mode.TUMBLING, Mode.ASLEEP:
 			_tumble(dt)
+		Mode.FLYING:
+			_fly(dt)
 
 
 ## Bad internals make the controls cut out for a moment now and then.
@@ -454,6 +460,42 @@ func _tumble(dt: float) -> void:
 			mode = Mode.NORMAL
 			_airborne = not is_on_floor()
 			robot.stop_tumble()
+
+
+# --- Testing mode ------------------------------------------------------------
+
+## Repairs everything and lets the robot fly, for trying things out. It can still be hurt.
+func _set_flying(on: bool) -> void:
+	velocity = Vector3.ZERO
+	if not on:
+		mode = Mode.NORMAL
+		_airborne = false # Any fall is measured from here.
+		return
+	_let_go(Vector3.ZERO)
+	if tail.state == Tail.State.CARRIED:
+		tail.stow()
+	elif tail.state != Tail.State.STOWED:
+		tail.release()
+	robot.stop_tumble()
+	_dropping = false
+	_fault = 0.0
+	mode = Mode.FLYING
+	stats.repair_fully()
+	Sfx.play("repair")
+
+
+func _fly(dt: float) -> void:
+	var wish := Vector3.ZERO
+	if not hands_off:
+		wish = wish_direction()
+		if wish.length() > 0.1:
+			_face(wish)
+		wish += up * Input.get_axis("fly_down", "jump")
+	velocity = velocity.move_toward(wish * FLY_SPEED, 60.0 * dt)
+	floor_snap_length = 0.0
+	tail.before_move(dt, false, false)
+	move_and_slide()
+	tail.after_move(dt)
 
 
 # --- Climbing over ledges ----------------------------------------------------

@@ -29,9 +29,13 @@ fridge, near the start, and keep walking up. Only chrome grips, and it uses char
 | Tab | Body status. Hover over a part for details, hold left click to repair it. The game keeps running |
 | R | Back to your last save. Hold to erase it and start over |
 | H / Esc | Hide help / free the mouse |
+| ` (above Tab) | Testing mode on or off: full repair and battery, and flying. Space goes up, Shift goes down |
 
 Gamepads work too: sticks, A to jump, X for the plug, triggers to aim and throw or pull,
 left shoulder to let out cable, Y for body status, the D-pad to pick a part and right trigger to repair it.
+
+Testing mode is keyboard only. You can still be hurt in it. Switching it on at a socket, or
+plugging in afterwards, saves the repaired robot. Switching it off in the air drops you from that height.
 
 ## Scrap, repair and saving
 
