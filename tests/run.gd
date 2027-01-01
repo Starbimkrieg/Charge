@@ -1682,6 +1682,10 @@ func test_sleep_and_other_repairs_mend_a_cut() -> void:
 	await steps(3)
 	check(t.state == Tail.State.STOWED and not t._lost_cable.visible and is_equal_approx(t.max_length(), 6.0), "a tail healed by anything else comes back whole")
 	await cut_cable()
+	p.stats.repair_fully()
+	await steps(3)
+	check(t.state == Tail.State.STOWED, "and so does testing mode's full repair")
+	await cut_cable()
 	p.stats.battery = 0.01
 	await seconds(3.8)
 	check(p.is_charging() and not t._lost_cable.visible, "running flat with a cut cable still wakes up charging")

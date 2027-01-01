@@ -372,17 +372,6 @@ func _let_go(push: Vector3) -> void:
 	Sfx.play("release")
 
 
-# --- Hazards -----------------------------------------------------------------
-
-## Thrown off its feet by something.
-func knock(speed: Vector3) -> void:
-	if mode != Mode.NORMAL:
-		return
-	_let_go(Vector3.ZERO)
-	velocity = speed
-	_start_tumble()
-
-
 # --- Falling -----------------------------------------------------------------
 
 func on_tail_caught() -> void:

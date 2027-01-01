@@ -69,7 +69,7 @@ func _physics_process(dt: float) -> void:
 		_rest = 1.0
 		player.stats.hurt(&"hull", hits, &"impact", what)
 		var away := (player.attach_point() - global_position).slide(player.up).normalized()
-		player.knock(away * 6.0 + player.up * 4.0)
+		player.knock_over(away * 6.0 + player.up * 4.0)
 		player.camera.shake(0.6)
 		Sfx.play("clunk")
 
