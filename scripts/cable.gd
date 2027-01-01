@@ -1,0 +1,219 @@
+class_name Cable
+extends MeshInstance3D
+## The visible rope. Purely cosmetic: CablePath decides where the cable really runs.
+
+const COUNT := 40
+const RADIUS := 0.045
+const SIDES := 6
+const SUBSTEPS := 2
+const ITERATIONS := 9
+
+var points := PackedVector3Array()
+## Last spot known to be outside solid things, per point. Points can never cross a wall,
+## because each one is always traced from here.
+var _safe := PackedVector3Array()
+var _prev := PackedVector3Array()
+var _mesh := ImmediateMesh.new()
+var _query := PhysicsRayQueryParameters3D.new()
+var _space: PhysicsDirectSpaceState3D
+var _pending := 0.0
+
+
+func _ready() -> void:
+	top_level = true
+	mesh = _mesh
+	_query.collision_mask = Tail.WORLD
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.09, 0.09, 0.1)
+	mat.roughness = 0.55
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material_override = mat
+
+
+## Lays the whole cable along a path that is known to be clear.
+func reset(path: PackedVector3Array) -> void:
+	points.resize(COUNT)
+	for i in COUNT:
+		points[i] = _along(path, float(i) / (COUNT - 1))
+	_prev = points.duplicate()
+	_safe = points.duplicate()
+
+
+## `path` runs from the player to the plug head. With `free_end` the head just dangles.
+func simulate(path: PackedVector3Array, length: float, gravity: Vector3, free_end: bool, dt: float) -> void:
+	if points.is_empty():
+		reset(path)
+	# Sixty updates a second are plenty for looks.
+	_pending += dt
+	if _pending >= 1.0 / 61.0:
+		_space = get_world_3d().direct_space_state
+		var path_len := _length(path)
+		if not free_end and length - path_len < 0.05 + length * 0.015:
+			_lay_taut(path)
+		else:
+			_hang(path, path_len, length, gravity, free_end)
+		_pending = 0.0
+	points[0] = path[0]
+	if not free_end:
+		points[COUNT - 1] = path[-1]
+
+
+func _lay_taut(path: PackedVector3Array) -> void:
+	for i in COUNT:
+		var target := _along(path, float(i) / (COUNT - 1))
+		_prev[i] = points[i]
+		points[i] = points[i].lerp(target, 0.6)
+		_safe[i] = target
+
+
+func _hang(path: PackedVector3Array, path_len: float, length: float, gravity: Vector3, free_end: bool) -> void:
+	var pins := {0: path[0]}
+	if not free_end:
+		pins[COUNT - 1] = path[-1]
+		# The cable stays hung over every bend it has, slack or not.
+		var walked := 0.0
+		for i in range(1, path.size() - 1):
+			walked += path[i].distance_to(path[i - 1])
+			pins[clampi(roundi(walked / path_len * (COUNT - 1)), 1, COUNT - 2)] = path[i]
+	var rest := length / (COUNT - 1)
+	var h := _pending / SUBSTEPS
+	for s in SUBSTEPS:
+		for i in range(1, COUNT):
+			var old := points[i]
+			var move := (old - _prev[i]) * 0.985 + gravity * h * h
+			_prev[i] = old
+			points[i] = old + move.limit_length(0.3)
+		for n in ITERATIONS:
+			for i in pins:
+				points[i] = pins[i]
+			for i in range(1, COUNT):
+				var d := points[i] - points[i - 1]
+				var dist := d.length()
+				if dist > rest:
+					var fix := d * (0.5 * (dist - rest) / dist)
+					points[i - 1] += fix
+					points[i] -= fix
+		if free_end:
+			# A dangling cable must never stretch, or the plug gets flung about.
+			for i in range(1, COUNT):
+				points[i] = points[i - 1] + (points[i] - points[i - 1]).limit_length(rest)
+		for i in pins:
+			points[i] = pins[i]
+			_safe[i] = pins[i]
+		_collide_points(pins)
+		_collide_pieces(pins)
+	# Snagged on the wrong side of something: lay it out again rather than stretch.
+	for i in range(1, COUNT):
+		if points[i].distance_to(points[i - 1]) > rest * 3.0 + 0.25:
+			reset(path)
+			return
+
+
+func _collide_points(pins: Dictionary) -> void:
+	for i in range(1, COUNT):
+		if pins.has(i):
+			continue
+		var from := _safe[i]
+		var move := points[i] - from
+		if move.length_squared() < 0.0000001:
+			points[i] = from
+			continue
+		var hit := _ray(from, points[i] + move.normalized() * RADIUS)
+		if hit:
+			var n: Vector3 = hit.normal
+			# Keep the part of the move that runs along the surface.
+			var slide := move - n * move.dot(n)
+			var at: Vector3 = hit.position + n * RADIUS
+			var rest_of := slide * 0.5 * (1.0 - clampf(from.distance_to(at) / move.length(), 0.0, 1.0))
+			if rest_of.length_squared() > 0.000001 and _ray(at, at + rest_of + rest_of.normalized() * RADIUS).is_empty():
+				at += rest_of
+			if not _ray(from, at).is_empty():
+				at = from
+			points[i] = at
+			_prev[i] = at - (at - _prev[i]) * 0.3
+			_prev[i] += n * (at - _prev[i]).dot(n)
+		_safe[i] = points[i]
+
+
+## Stops the cable sinking through a corner or a thin bar between two points.
+func _collide_pieces(pins: Dictionary) -> void:
+	for i in range(1, COUNT):
+		var one := _ray(points[i - 1], points[i])
+		if one.is_empty():
+			continue
+		var two := _ray(points[i], points[i - 1])
+		var out: Vector3 = one.normal + (two.normal if two else Vector3.ZERO)
+		if out.length() < 0.1:
+			out = one.normal
+		out = out.normalized() * 0.06
+		for k in [i - 1, i]:
+			if not pins.has(k) and _ray(points[k], points[k] + out).is_empty():
+				points[k] += out
+				_prev[k] = points[k]
+				_safe[k] = points[k]
+
+
+func _ray(a: Vector3, b: Vector3) -> Dictionary:
+	_query.from = a
+	_query.to = b
+	return _space.intersect_ray(_query)
+
+
+func _length(path: PackedVector3Array) -> float:
+	var total := 0.0
+	for i in range(1, path.size()):
+		total += path[i].distance_to(path[i - 1])
+	return total
+
+
+func _along(path: PackedVector3Array, ratio: float) -> Vector3:
+	var left := _length(path) * ratio
+	for i in range(1, path.size()):
+		var span := path[i].distance_to(path[i - 1])
+		if left <= span or i == path.size() - 1:
+			return path[i - 1].lerp(path[i], clampf(left / maxf(span, 0.0001), 0.0, 1.0))
+		left -= span
+	return path[-1]
+
+
+func _process(_delta: float) -> void:
+	_mesh.clear_surfaces()
+	if points.size() < 2:
+		return
+	global_transform = Transform3D.IDENTITY
+	_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var side := Vector3.ZERO
+	var last_ring := PackedVector3Array()
+	var last_normals := PackedVector3Array()
+	for i in COUNT:
+		var dir := points[mini(i + 1, COUNT - 1)] - points[maxi(i - 1, 0)]
+		dir = dir.normalized() if dir.length_squared() > 0.000001 else Vector3.UP
+		side = side - dir * side.dot(dir)
+		if side.length_squared() < 0.001:
+			side = dir.cross(Vector3.RIGHT if absf(dir.x) < 0.8 else Vector3.UP)
+		side = side.normalized()
+		var other := dir.cross(side)
+		var ring := PackedVector3Array()
+		var normals := PackedVector3Array()
+		for s in SIDES:
+			var a := TAU * s / SIDES
+			var n := side * cos(a) + other * sin(a)
+			normals.append(n)
+			ring.append(points[i] + n * RADIUS)
+		if i > 0:
+			for s in SIDES:
+				var t := (s + 1) % SIDES
+				_vertex(last_ring[s], last_normals[s])
+				_vertex(ring[s], normals[s])
+				_vertex(ring[t], normals[t])
+				_vertex(last_ring[s], last_normals[s])
+				_vertex(ring[t], normals[t])
+				_vertex(last_ring[t], last_normals[t])
+		last_ring = ring
+		last_normals = normals
+	_mesh.surface_end()
+
+
+func _vertex(at: Vector3, normal: Vector3) -> void:
+	_mesh.surface_set_normal(normal)
+	_mesh.surface_add_vertex(at)

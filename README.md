@@ -1,1 +1,77 @@
-# Charge
+# Trickle Charge
+
+Working title. A grimdark 3D metroidvania about a very small robot and its charger tail.
+
+This is the first prototype: movement, the camera, the tail, body damage,
+scrap, repair and saving, in a greybox kitchen.
+
+## Play it
+
+1. Install [Godot 4.8](https://godotengine.org/download) (the standard version, not .NET).
+2. Open Godot, choose **Import**, and pick `project.godot` in this folder.
+3. Press **F5**.
+
+Try to get from the floor socket to the glowing socket on the far island. Open drawers are
+steps, metal handles and rails can be hooked, and the gap has to be swung across.
+
+On the way, pick up the magnetic feet on the counter. Then walk into the gleaming chrome on the
+fridge, near the start, and keep walking up. Only chrome grips, and it uses charge.
+
+| Control | Action |
+| --- | --- |
+| WASD / mouse | Move / look |
+| Space | Jump. While swinging or on a wall: let go with a hop |
+| E | Lift the plug, put it down, or let go of a hook |
+| Right click (hold) | Aim. Green catches, red bounces |
+| Left click | Throw, or slam the plug into a nearby socket |
+| Left click (hold) while hooked | Pull |
+| Q (hold) while hooked | Let out cable |
+| Tab | Body status. Hover over a part for details, hold left click to repair it. The game keeps running |
+| R | Back to your last save. Hold to erase it and start over |
+| H / Esc | Hide help / free the mouse |
+
+Gamepads work too: sticks, A to jump, X for the plug, triggers to aim and throw or pull,
+left shoulder to let out cable, Y for body status, the D-pad to pick a part and right trigger to repair it.
+
+## Scrap, repair and saving
+
+- Walk over scrap to pick it up. Piles fill up again after five minutes.
+- Repair parts on the Tab screen while standing still. One scrap repairs 4%. A part at 0% can
+  only be repaired while plugged in.
+- The game saves while you are plugged in, and when your battery runs out. Quitting anywhere
+  else takes you back to your last socket, as it was when you left it.
+- Running out of charge drops all your scrap where you fell. Go back for it.
+
+## Where things are
+
+| File | What it does |
+| --- | --- |
+| `scripts/player_state.gd` | Battery, tail numbers and what damage does. **Tune cable length, winch and throw here** |
+| `scripts/scrap_pile.gd` | Scrap to pick up. Set `amount` and `refill_time` on each pile in the level |
+| `scripts/progress.gd` | What gets saved, when, and how it is put back |
+| `scripts/save_game.gd` | The save file. In Godot: **Project > Open User Data Folder** |
+| `scripts/upgrade.gd` | Every upgrade: name, power cost, how to use it. **Tune magnet drain here** |
+| `scripts/upgrade_pickup.gd` | An upgrade lying in the level |
+| `scripts/body_part.gd` | One damageable part: health, weaknesses, recent hits |
+| `scripts/tail.gd` | The tail: throwing, catching, pulling, letting go |
+| `scripts/cable_path.gd` | Keeps the cable solid: which corners and bars it is bent around |
+| `scripts/cable.gd` | How the cable looks. Has no effect on gameplay |
+| `scripts/status_screen.gd` | The Tab screen and repairing. The picture itself is `robot_diagram.gd` |
+| `scripts/player.gd` | Movement, falling, landing, climbing ledges, magnetic feet, sockets. Fall damage numbers are at the top |
+| `scripts/camera_rig.gd` | Third-person camera |
+| `scripts/grey_block.gd` | Resizable building block, with its surface and whether it can be hooked |
+| `scenes/kitchen.tscn` | The level |
+
+1 unit is 10 cm in the real world, so the robot is 1 unit tall. Movement is measured against
+the player's `up`, never world Y, so walls and ceilings can become floors. Magnetic feet change `up`
+to match any block whose surface is `chrome`.
+
+## Tests
+
+The tests play the real level with simulated buttons:
+
+```
+godot --headless --fixed-fps 120 tests/run.tscn
+```
+
+Add `-- swing` (or any other word) to run only the matching tests.
