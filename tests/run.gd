@@ -58,7 +58,14 @@ func seconds(s: float) -> void:
 
 func tap(action: String) -> void:
 	Input.action_press(action)
+	var e := InputEventAction.new()
+	e.action = action
+	e.pressed = true
+	Input.parse_input_event(e)
 	await steps(2)
+	e = e.duplicate()
+	e.pressed = false
+	Input.parse_input_event(e)
 	Input.action_release(action)
 	await steps(2)
 
@@ -78,6 +85,8 @@ func place(at: Vector3, look := Vector3.FORWARD) -> void:
 	p.velocity = Vector3.ZERO
 	p._airborne = false
 	t.stow()
+	p._align()
+	t.reset_cable()
 	p.camera.face(look)
 	await steps(30)
 
@@ -139,15 +148,25 @@ func test_any_surface_can_be_down() -> void:
 	check((t.head_pos - p.global_position).dot(Vector3.RIGHT) > 1.0, "holds the plug over its head on the wall")
 
 
+func test_pushes_small_things() -> void:
+	var can: RigidBody3D = level.get_node("Props/TinCan")
+	var tin: RigidBody3D = level.get_node("Props/HeavyTin")
+	var can_at := can.global_position
+	var tin_at := tin.global_position
+	await place(Vector3(-9, 0.05, 7.3))
+	Input.action_press("move_forward")
+	await seconds(1.0)
+	await place(Vector3(-4, 0.05, 8.3))
+	await seconds(1.0)
+	Input.action_release("move_forward")
+	check(can.global_position.distance_to(can_at) > 1.0, "shoves a small can along")
+	check(tin.global_position.distance_to(tin_at) < 0.3, "but not a heavy tin")
+
+
 # --- Plug and battery --------------------------------------------------------
 
 func test_plug_cycle() -> void:
-	check(p.mode == Player.Mode.PLUGGED, "starts plugged in")
-	Input.action_press("move_forward")
-	var at := p.global_position
-	await seconds(0.3)
-	Input.action_release("move_forward")
-	check(p.global_position.distance_to(at) < 0.01, "charging roots the robot")
+	check(p.is_charging(), "starts plugged in")
 	await tap("plug")
 	check(t.state == Tail.State.CARRIED, "unplugging leaves the plug in hand")
 	await tap("plug")
@@ -158,7 +177,28 @@ func test_plug_cycle() -> void:
 	await tap("fire")
 	check(p.mode == Player.Mode.SLAMMING, "fire near a socket slams the plug in")
 	await seconds(1.0)
-	check(p.mode == Player.Mode.PLUGGED and p.stats.battery > 55.0, "and it charges")
+	check(p.is_charging() and p.stats.battery > 55.0, "and it charges")
+
+
+func test_free_to_move_while_charging() -> void:
+	p.stats.battery = 20.0
+	var at := p.global_position
+	p.camera.face(Vector3.RIGHT)
+	Input.action_press("move_forward")
+	await seconds(1.5)
+	Input.action_release("move_forward")
+	var moved := p.global_position.distance_to(at)
+	check(moved > 1.2, "can walk around while plugged in (%.1f)" % moved)
+	check(t.path.length() < p.stats.plugged_length + 0.1, "but only as far as the short cable allows (%.1f)" % t.path.length())
+	check(p.is_charging() and p.stats.battery > 35.0, "and keeps charging")
+	await tap("jump")
+	check(p.velocity.y > 1.0 and p.is_charging(), "can jump without unplugging")
+	Input.action_press("move_forward")
+	await seconds(1.0)
+	Input.action_release("move_forward")
+	await tap("plug")
+	check(not p.is_charging(), "E yanks the plug out from a distance")
+	check(await until(func(): return t.state == Tail.State.STOWED, 1.5), "and reels it home")
 
 
 func test_battery_death() -> void:
@@ -169,7 +209,7 @@ func test_battery_death() -> void:
 	check(p.mode == Player.Mode.ASLEEP, "falls asleep at zero")
 	check(t.state == Tail.State.LOOSE, "and drops the plug")
 	await seconds(3.2)
-	check(p.mode == Player.Mode.PLUGGED and p.global_position.x < -14.0, "wakes at the last socket, plugged in")
+	check(p.is_charging() and p.global_position.x < -14.0, "wakes at the last socket, plugged in")
 	check(p.stats.battery < 20.0, "with very little charge")
 
 
@@ -185,13 +225,13 @@ func test_hard_landing_cannot_cancel_sleep() -> void:
 func test_reticle_never_lies() -> void:
 	var targets := {
 		"drawer lip": Vector3(-8, 3.5, -1.6), "blank drawer front": Vector3(-8, 2.5, -1.6),
-		"handle": Vector3(-8, 7.6, -3.66), "floor": Vector3(-6, 0, 0), "far away": Vector3(-8, 16, 18),
-		"sugar cube": Vector3(-11, 0.3, 3), "counter lip": Vector3(-12, 8.9, -4),
+		"rail": Vector3(-9, 2.6, 8.5), "floor": Vector3(-6, 0, 3), "far away": Vector3(-8, 8, 18),
+		"sugar cube": Vector3(-11, 0.3, 3),
 	}
-	var want := {"drawer lip": "catches", "blank drawer front": "nothing to grip", "handle": "catches",
+	var want := {"drawer lip": "catches", "blank drawer front": "nothing to grip", "rail": "catches",
 			"floor": "nothing to grip", "far away": "out of reach"}
 	for n in targets:
-		await place(Vector3(-8.5, 0.05, 3.5))
+		await place(Vector3(-8.7, 0.05, 6.5 if n == "rail" else 2.2))
 		t.lift()
 		await steps(3)
 		var guess := t.predict(targets[n], 1.0 / 120.0)
@@ -204,7 +244,7 @@ func test_reticle_never_lies() -> void:
 
 
 func test_miss_bounces_and_reels_in() -> void:
-	await place(Vector3(-8, 0.05, 6))
+	await place(Vector3(-8, 0.05, 3.6))
 	t.lift()
 	await steps(3)
 	t.throw_at(Vector3(-8, 2.5, -1.6))
@@ -217,7 +257,7 @@ func test_miss_bounces_and_reels_in() -> void:
 
 
 func test_glancing_hit_fails() -> void:
-	var hit := {"collider": level.get_node("Gap/SwingRail"), "normal": Vector3.LEFT, "position": Vector3(10.4, 15, -6)}
+	var hit := {"collider": level.get_node("Gap/SwingRail"), "normal": Vector3.LEFT, "position": Vector3(9.15, 12.8, -6)}
 	check(t.judge_catch(hit, Vector3(10, 2, 0)) == "catches", "square hit on a bar catches")
 	check(t.judge_catch(hit, Vector3(0.5, 2, 10)) == "glancing", "glancing hit does not")
 	hit = {"collider": level.get_node("Counter/Toaster"), "normal": Vector3.BACK, "position": Vector3(-4.5, 11.1, -7.5)}
@@ -237,44 +277,42 @@ func test_cable_is_a_leash() -> void:
 	Input.action_press("move_forward")
 	await seconds(4.0)
 	Input.action_release("move_forward")
-	var out := t.path_length(p.attach_point())
-	check(out > 11.0 and out < 12.3, "walking away stops at the end of the cable (%.1f)" % out)
+	var out := t.path.length()
+	check(out > 5.8 and out < 6.1, "walking away stops at the end of the cable (%.1f)" % out)
 
 
 func test_swing() -> void:
 	await place(Vector3(5.6, 9.05, -6.3), Vector3.RIGHT)
 	t.lift()
 	await steps(3)
-	t.throw_at(Vector3(10.4, 14.95, -6.3))
-	await until(func(): return t.state == Tail.State.HOOKED, 2.0)
-	check(t.state == Tail.State.HOOKED, "hooks the rail from the counter")
+	t.throw_at(Vector3(9.15, 12.8, -6.3))
+	await until(func(): return t.state != Tail.State.FLYING, 2.0)
+	check(t.state == Tail.State.HOOKED, "hooks the rail from the counter (%s)" % t.last_result)
 	Input.action_press("move_forward")
 	await until(func(): return not p.is_on_floor(), 2.0)
 	var locked := t.length
 	var worst := 0.0
 	var lowest := 99.0
-	var far := p.global_position.x
-	for i in 160:
+	for i in 200:
 		await get_tree().physics_frame
-		worst = maxf(worst, t.path_length(p.attach_point()) - t.length)
+		worst = maxf(worst, t.path.length() - t.length)
 		lowest = minf(lowest, p.global_position.y)
-		far = maxf(far, p.global_position.x)
-		if p.global_position.x > 13.5 and p.velocity.x > 0.0:
+		if p.global_position.x > 11.2 and p.velocity.x > 0.0:
 			break
 	check(absf(t.length - locked) < 0.01, "cable length locks while swinging")
 	check(worst < 0.25, "cable does not stretch (%.2f)" % worst)
 	check(lowest > 6.0, "stays off the floor (%.1f)" % lowest)
-	check(far > 13.0, "swings across the gap (x = %.1f)" % far)
+	check(p.global_position.x > 11.0, "swings across the gap (x = %.1f)" % p.global_position.x)
 	var rise := p.velocity.y
 	await tap("jump")
 	check(t.state != Tail.State.HOOKED and p.velocity.y > rise, "Space lets go mid-swing with a hop")
 	await until(func(): return p.is_on_floor(), 2.0)
 	Input.action_release("move_forward")
-	check(p.global_position.x > 15.0 and p.global_position.y > 8.0, "lands on the island %s" % p.global_position)
+	check(p.global_position.x > 12.4 and p.global_position.y > 8.0, "lands on the island %s" % p.global_position)
 
 
 func test_pull_light_thing_to_you() -> void:
-	await place(Vector3(-11, 0.05, 7))
+	await place(Vector3(-11, 0.05, 6.5))
 	var cube: RigidBody3D = level.get_node("Props/SugarCube1")
 	t.lift()
 	await steps(3)
@@ -290,7 +328,7 @@ func test_pull_light_thing_to_you() -> void:
 
 
 func test_pull_yourself_to_heavy_thing() -> void:
-	await place(Vector3(-4, 0.05, 13))
+	await place(Vector3(-4, 0.05, 12.3))
 	var tin: RigidBody3D = level.get_node("Props/HeavyTin")
 	var tin_at := tin.global_position
 	t.lift()
@@ -303,50 +341,202 @@ func test_pull_yourself_to_heavy_thing() -> void:
 	Input.action_press("fire")
 	await seconds(1.2)
 	Input.action_release("fire")
-	check(before.distance_to(p.global_position) > 3.0, "robot is pulled to it (%.1f)" % before.distance_to(p.global_position))
+	check(before.distance_to(p.global_position) > 2.5, "robot is pulled to it (%.1f)" % before.distance_to(p.global_position))
 	check(tin.global_position.distance_to(tin_at) < 0.6, "tin barely moves (%.2f)" % tin.global_position.distance_to(tin_at))
 	check(charge - p.stats.battery > 1.5, "winching costs charge")
 
 
 func test_let_out_to_rappel() -> void:
-	await place(Vector3(5.5, 9.05, -5), Vector3.RIGHT)
+	await place(Vector3(7.6, 0.05, -5))
 	t.lift()
+	p.global_position.y = 9.5
 	await steps(3)
-	t.throw_at(Vector3(10.4, 14.95, -5))
+	t.throw_at(Vector3(9.15, 12.8, -5))
 	await until(func(): return t.state == Tail.State.HOOKED, 2.0)
-	Input.action_press("move_forward")
-	await until(func(): return not p.is_on_floor(), 2.0)
-	Input.action_release("move_forward")
 	await seconds(1.0)
 	var was := t.length
 	Input.action_press("let_out")
-	await seconds(0.5)
+	await seconds(0.3)
 	Input.action_release("let_out")
-	check(t.length > was + 2.0, "Q lets out cable (%.1f to %.1f)" % [was, t.length])
+	check(t.length > was + 1.0, "Q lets out cable (%.1f to %.1f)" % [was, t.length])
+	Input.action_press("let_out")
+	await seconds(2.0)
+	Input.action_release("let_out")
+	check(t.length <= p.stats.cable_length + 0.01, "but never more than there is (%.1f)" % t.length)
 
 
-# --- Wrapping ----------------------------------------------------------------
+# --- Solid cable -------------------------------------------------------------
+
+func blocked(a: Vector3, b: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(a, b, Tail.WORLD)
+	return not p.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+## How many pieces of the real cable pass through something solid right now.
+func path_clips() -> int:
+	if t.state in [Tail.State.STOWED, Tail.State.CARRIED]:
+		return 0
+	var line := [t.path.head]
+	for b in t.path.bends:
+		line.append(b.at)
+	line.append(t.path.root)
+	var bad := int(buried_at(t.head_pos))
+	for i in range(1, line.size()):
+		bad += int(blocked(line[i - 1], line[i]) or blocked(line[i], line[i - 1]))
+	return bad
+
+
+func buried_at(at: Vector3) -> bool:
+	var q := PhysicsPointQueryParameters3D.new()
+	q.collision_mask = Tail.WORLD
+	q.position = at
+	return not p.get_world_3d().direct_space_state.intersect_point(q, 1).is_empty()
+
+
+## How many points of the visible rope are buried in something solid.
+func rope_buried() -> int:
+	var bad := 0
+	for at in t._cable.points:
+		bad += int(buried_at(at))
+	return bad
+
 
 func test_cable_wraps_and_unwraps() -> void:
 	# Hook the island rim, then walk around the island's corner.
-	await place(Vector3(13, 0.05, 3))
+	await place(Vector3(13.5, 0.05, 0.5))
+	t.lift()
+	p.global_position.y = 4.0
+	await steps(2)
+	t.throw_at(Vector3(13.5, 8.1, -1.9))
+	await until(func(): return t.state != Tail.State.FLYING, 2.0)
+	check(t.state == Tail.State.HOOKED, "hooks the island rim (%s)" % t.last_result)
+	Input.action_press("let_out")
+	p.camera.face(Vector3(-1, 0, -0.1))
+	Input.action_press("move_forward")
+	await seconds(1.2)
+	p.camera.face(Vector3(0, 0, -1))
+	var most := 0
+	for i in 240:
+		await get_tree().physics_frame
+		most = maxi(most, t.path.bends.size())
+	check(most > 0, "cable bends around the corner (%d bends)" % most)
+	p.camera.face(Vector3(0, 0, 1))
+	await seconds(1.5)
+	p.camera.face(Vector3(1, 0, 0.3))
+	await seconds(1.2)
+	Input.action_release("move_forward")
+	check(t.path.bends.is_empty(), "unwraps on the way back (%d bends)" % t.path.bends.size())
+
+
+func test_throw_over_a_bar_hangs_on_it() -> void:
+	# Lob the plug over the towel rail so it misses and drops behind it.
+	await place(Vector3(-7, 0.05, 7.0), Vector3.BACK)
 	t.lift()
 	await steps(3)
-	t.throw_at(Vector3(15.4, 8.1, -1.9))
+	t._set_state(Tail.State.FLYING)
+	t.head_pos = p.hand_point()
+	t.head_vel = Vector3(0, 12.0, 4.6)
+	t.length = p.stats.cable_length
+	t.path.reset(t.head_pos, p.attach_point())
+	await until(func(): return t.state == Tail.State.LOOSE, 2.0)
+	await seconds(1.0)
+	check(t.head_pos.z > 8.7, "plug came down behind the rail (z = %.1f)" % t.head_pos.z)
+	check(t.path.bends.size() > 0, "cable hangs over the rail (%d bends)" % t.path.bends.size())
+	var top := -9.0
+	for at in t._cable.points:
+		top = maxf(top, at.y)
+	check(top > 2.6, "and is drawn hanging over it (%.2f)" % top)
+	# Walking away drags the plug up and over, never through.
+	p.camera.face(Vector3.FORWARD)
+	Input.action_press("move_forward")
+	var highest := 0.0
+	var clips := 0
+	for i in 360:
+		await get_tree().physics_frame
+		highest = maxf(highest, t.head_pos.y)
+		clips += path_clips()
+	Input.action_release("move_forward")
+	check(highest > 2.4 and t.head_pos.z < 8.5, "walking away pulls the plug over the rail (peak %.1f, z = %.1f)" % [highest, t.head_pos.z])
+	check(clips == 0, "without passing through it")
+
+
+func test_swinging_winds_around_the_bar() -> void:
+	await place(Vector3(7.5, 0.05, -6))
+	t.lift()
+	p.global_position.y = 10.0
+	await steps(3)
+	t.throw_at(Vector3(9.15, 12.8, -6))
 	await until(func(): return t.state == Tail.State.HOOKED, 2.0)
-	check(t.state == Tail.State.HOOKED, "hooks the island rim")
-	p.camera.face(Vector3(-0.2, 0, -1))
-	Input.action_press("move_forward")
-	await seconds(1.7)
-	Input.action_release("move_forward")
-	check(t.bends.size() > 0, "cable bends around the corner (%d bends)" % t.bends.size())
-	var straight := t.head_pos.distance_to(p.attach_point())
-	check(t.path_length(p.attach_point()) > straight, "and the detour uses up cable")
-	p.camera.face(Vector3(0.2, 0, 1))
-	Input.action_press("move_forward")
-	await seconds(2.0)
-	Input.action_release("move_forward")
-	check(t.bends.is_empty(), "unwraps on the way back (%d bends)" % t.bends.size())
+	check(t.state == Tail.State.HOOKED, "hooks the rail")
+	# Fling the robot right over the top.
+	var most := 0
+	var clips := 0
+	for i in 300:
+		var spoke := (p.attach_point() - Vector3(9.25, 12.8, -6)).normalized()
+		p.velocity = Vector3(-spoke.y, spoke.x, 0) * 15.0
+		await get_tree().physics_frame
+		most = maxi(most, t.path.bends.size())
+		clips += path_clips()
+	check(most >= 4, "cable winds around the rail (%d bends)" % most)
+	check(clips == 0, "and never cuts through it")
+
+
+func rough_play(run: int) -> void:
+	var spots := [Vector3(-9, 0.1, 6.6), Vector3(-8, 3.7, -2.8), Vector3(5, 9.1, -6), Vector3(-5, 9.1, -6.5), Vector3(13.4, 8.4, -5), Vector3(-15, 0.1, 1.5)]
+	seed(run)
+	var ticks := 0
+	var clipped := 0
+	var buried := 0
+	var out := 0
+	var moves := ["move_forward", "move_back", "move_left", "move_right", "jump", "fire", "let_out"]
+	for round_index in 7:
+		await place(spots[(run + round_index) % spots.size()])
+		t.reset_cable()
+		p.stats.battery = 100.0
+		for id in p.stats.parts:
+			p.stats.parts[id].health = 100.0
+		t.lift()
+		await steps(2)
+		if p.mode != Player.Mode.NORMAL or t.state != Tail.State.CARRIED:
+			continue
+		var aim := Vector3(randf_range(-1, 1), randf_range(-0.2, 1.2), randf_range(-1, 1)).normalized()
+		t.throw_at(p.hand_point() + aim * 5.0)
+		for part in 9:
+			for a in moves:
+				if randf() < 0.35:
+					Input.action_press(a)
+				else:
+					Input.action_release(a)
+			p.camera.yaw = randf() * TAU
+			for i in 40:
+				await get_tree().physics_frame
+				ticks += 1
+				if t.state in [Tail.State.STOWED, Tail.State.CARRIED]:
+					continue
+				out += 1
+				clipped += int(path_clips() > 0)
+				if i % 4 == 0:
+					buried += rope_buried()
+		for a in moves:
+			Input.action_release(a)
+	check(out > 400, "run %d: cable was out for %d ticks" % [run, out])
+	check(clipped == 0, "run %d: cable never passes through anything (%d bad ticks)" % [run, clipped])
+	check(buried < out / 4.0 * Cable.COUNT * 0.002, "run %d: visible rope stays out of walls (%d buried points of %d)" % [run, buried, out / 4 * Cable.COUNT])
+
+
+func test_rough_play_a() -> void:
+	for run in 3:
+		await rough_play(run)
+
+
+func test_rough_play_b() -> void:
+	for run in range(3, 6):
+		await rough_play(run)
+
+
+func test_rough_play_c() -> void:
+	for run in range(6, 9):
+		await rough_play(run)
 
 
 # --- Falling -----------------------------------------------------------------
@@ -371,21 +561,94 @@ func test_holding_the_plug_means_not_bracing() -> void:
 	check(await until(func(): return p.mode == Player.Mode.NORMAL, 4.0), "gets back up")
 
 
+func test_jumping_is_free() -> void:
+	await place(Vector3(0, 0.05, 4))
+	var shown := [0]
+	p.landed.connect(func(_r): shown[0] += 1)
+	for holding in [false, true]:
+		if holding:
+			t.lift()
+		for i in 2:
+			await tap("jump")
+			await until(func(): return p.is_on_floor(), 2.0)
+			await steps(20)
+	await drop_from(1.9, true)
+	check(shown[0] == 0, "no landing report after jumps or a 19 cm drop")
+	for id in p.stats.parts:
+		check(p.stats.parts[id].health == 100.0, "%s untouched" % id)
+
+
+func test_falls_damage_parts() -> void:
+	await drop_from(6.0, false)
+	var s := p.stats
+	check(s.parts[&"legs"].health < 95.0 and s.parts[&"optics"].health == 100.0, "a braced fall goes into the legs (%.0f%%)" % s.parts[&"legs"].health)
+	var legs: float = s.parts[&"legs"].health
+	await drop_from(6.0, true)
+	check(s.parts[&"hull"].health < 90.0 and s.parts[&"optics"].health < 100.0, "an unbraced one hits everything else")
+	check(legs - s.parts[&"legs"].health < 8.0, "and mostly spares the legs")
+	check("not braced" in s.parts[&"hull"].history[0].what, "history says why: %s" % s.parts[&"hull"].history[0].what)
+
+
+func walk_speed() -> float:
+	await place(Vector3(0, 0.05, 6))
+	Input.action_press("move_forward")
+	await seconds(0.6)
+	var speed := p.velocity.length()
+	Input.action_release("move_forward")
+	return speed
+
+
+func test_broken_legs_mean_crawling() -> void:
+	var healthy := await walk_speed()
+	p.stats.hurt(&"legs", 50.0, &"impact", "test")
+	var limping := await walk_speed()
+	p.stats.hurt(&"legs", 500.0, &"impact", "test")
+	var crawling := await walk_speed()
+	check(healthy > limping and limping > crawling and crawling > 0.5, "slower, then crawling (%.1f, %.1f, %.1f)" % [healthy, limping, crawling])
+	await tap("jump")
+	check(p.velocity.y < 1.0, "cannot jump")
+	check(p.mode == Player.Mode.NORMAL, "but is still alive")
+	p.stats.battery = 0.01
+	await seconds(3.8)
+	check(p.stats.parts[&"legs"].health == PlayerState.WAKE_MINIMUM, "wakes with barely working legs")
+
+
+func test_status_screen() -> void:
+	await place(Vector3(0, 0.05, 4))
+	p.stats.hurt(&"legs", 40.0, &"impact", "Fell 60 cm, braced")
+	var screen: StatusScreen = level.get_node("StatusScreen")
+	await tap("status")
+	check(screen.visible and screen._diagram.selected == &"legs", "Tab opens it on the worst part")
+	check("Fell 60 cm" in screen._details.text and "slower" in screen._details.text, "with the cause and the effect")
+	for id in RobotDiagram.ORDER:
+		var move := InputEventMouseMotion.new()
+		var spot: Vector2 = RobotDiagram.AREAS[id][0].position + Vector2(5, 5)
+		move.position = screen._diagram.get_global_transform_with_canvas() * spot
+		move.global_position = move.position
+		get_viewport().push_input(move, true)
+		await steps(2)
+		check(screen._diagram.selected == id and p.stats.parts[id].title in screen._title.text, "hovering shows %s" % id)
+	await tap("plug")
+	check(t.state == Tail.State.STOWED, "robot ignores tail buttons meanwhile")
+	await tap("status")
+	check(not screen.visible and not p.hands_off, "Tab closes it")
+
+
 func test_mid_fall_throw() -> void:
 	await place(Vector3(7.5, 0.05, -6))
-	p.global_position.y = 12.0
+	p.global_position.y = 10.0
 	await steps(3)
 	await tap("plug")
 	check(t.state == Tail.State.STOWED, "cannot grab the plug once falling")
 
 	await place(Vector3(7.5, 0.05, -6))
 	t.lift()
-	p.global_position.y = 12.0
-	await steps(12)
+	p.global_position.y = 10.0
+	await steps(8)
 	check(not p.braced, "falling with the plug in hand")
-	t.throw_at(Vector3(10.4, 14.95, -6))
+	t.throw_at(Vector3(9.15, 12.8, -6))
 	await until(func(): return t.state != Tail.State.FLYING, 2.0)
-	check(t.state == Tail.State.HOOKED and p.braced, "a good throw catches, and frees the legs")
+	check(t.state == Tail.State.HOOKED and p.braced, "a good throw catches, and frees the legs (%s)" % t.last_result)
 	await seconds(1.0)
 	check(p.global_position.y > 1.0, "and saves the robot (y = %.1f)" % p.global_position.y)
 

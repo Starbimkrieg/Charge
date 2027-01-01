@@ -18,6 +18,7 @@ var _squash := 0.0
 var _tumbling := false
 var _spin_axis := Vector3.RIGHT
 var _spin := 0.0
+var _flicker := 0.0
 
 
 func _ready() -> void:
@@ -45,6 +46,10 @@ func _ready() -> void:
 
 func squash(amount: float) -> void:
 	_squash = maxf(_squash, amount)
+
+
+func flicker() -> void:
+	_flicker = 0.45
 
 
 func start_tumble(speed: Vector3) -> void:
@@ -76,8 +81,11 @@ func _process(delta: float) -> void:
 			limb.rotation.x = sin(Time.get_ticks_msec() * 0.01 + limb.position.x * 20.0) * 0.5
 		return
 
-	_body.position = _body.position.lerp(Vector3.ZERO, 1.0 - exp(-14.0 * delta))
-	var upright := _body.basis.orthonormalized().slerp(Basis.IDENTITY, 1.0 - exp(-12.0 * delta))
+	# With broken legs it lies on its front and drags itself by the arms.
+	var crawling := player.stats.legs_broken() and player.is_on_floor()
+	var pose := Basis(Vector3.RIGHT, -1.25) if crawling else Basis.IDENTITY
+	_body.position = _body.position.lerp(Vector3(0, 0.18, 0.45) if crawling else Vector3.ZERO, 1.0 - exp(-14.0 * delta))
+	var upright := _body.basis.orthonormalized().slerp(pose, 1.0 - exp(-12.0 * delta))
 	_body.basis = upright.scaled(_body.scale)
 
 	var flat := player.velocity - player.up * player.velocity.dot(player.up)
@@ -87,16 +95,18 @@ func _process(delta: float) -> void:
 	for i in 2:
 		var side := 1.0 if i == 0 else -1.0
 		var leg := sin(_walk) * 0.8 * moving * side if grounded else 0.25 * side
-		if not grounded and player.braced:
-			leg = -0.35
+		if crawling:
+			leg = 0.0
+		elif player.is_falling_hard() and player.braced:
+			leg = -0.5
 		_legs[i].rotation.x = lerp_angle(_legs[i].rotation.x, leg, 1.0 - exp(-20.0 * delta))
 		var arm := -leg * 0.7
 		var tail := player.tail
 		if tail.state == Tail.State.CARRIED or player.mode == Player.Mode.SLAMMING:
 			arm = PI * 0.94
-		elif player.mode == Player.Mode.PLUGGED:
-			arm = PI * 0.45
-		elif tail.state == Tail.State.HOOKED and (tail.taut or tail.winching):
+		elif crawling:
+			arm = PI * 0.8 + sin(_walk * 0.6) * 0.5 * side * moving * 4.0
+		elif tail.is_anchored() and not grounded and (tail.taut or tail.winching):
 			arm = PI * 0.72
 		_arms[i].rotation.x = lerp_angle(_arms[i].rotation.x, arm, 1.0 - exp(-22.0 * delta))
 
@@ -107,6 +117,9 @@ func _animate_lights() -> void:
 	var level := 0.0 if player.mode == Player.Mode.ASLEEP else lerpf(0.12, 1.0, charge)
 	if charge < 0.2 and sin(Time.get_ticks_msec() * 0.02) > 0.7:
 		level *= 0.4
+	_flicker = maxf(_flicker - get_process_delta_time(), 0.0)
+	if _flicker > 0.0 and fmod(_flicker, 0.12) > 0.05:
+		level = 0.0
 	_eyes.emission_energy_multiplier = level * 4.0
 	_lamp.light_energy = level * 1.1
 

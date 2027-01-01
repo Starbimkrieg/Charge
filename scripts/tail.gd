@@ -17,7 +17,7 @@ const PROPS := 2
 const HEAD_RADIUS := 0.14
 const GRAVITY := 24.0
 const STOWED_LENGTH := 1.7
-const CARRIED_LENGTH := 3.2
+const CARRIED_LENGTH := 2.4
 const PICKUP_RANGE := 1.3
 const AUTO_REEL_SPEED := 20.0
 const LET_OUT_SPEED := 6.0
@@ -31,8 +31,8 @@ var head_vel := Vector3.ZERO
 var head_dir := Vector3.DOWN
 ## How much cable is currently spooled out.
 var length := STOWED_LENGTH
-## Corners the cable is wrapped around, ordered from the head to the player.
-var bends: Array[Vector3] = []
+## Where the cable runs while it is out, including every corner it is bent around.
+var path := CablePath.new(WORLD)
 var taut := false
 var winching := false
 ## True while hooked with the pull button held, even if the winch has nothing left to give.
@@ -45,7 +45,7 @@ var retract_left := 0.0
 var _hook_local := Vector3.ZERO
 var _auto_reel := false
 var _fire_released := false
-var _last_clear := Vector3.ZERO
+var _flight_shape := PhysicsShapeQueryParameters3D.new()
 var _cable: Cable
 var _head: Node3D
 
@@ -57,10 +57,20 @@ func _ready() -> void:
 	add_child(_cable)
 	_head = _build_head()
 	add_child(_head)
+	var ball := SphereShape3D.new()
+	ball.radius = HEAD_RADIUS
+	_flight_shape.shape = ball
+	_flight_shape.collision_mask = WORLD | PROPS
 
 
-func is_out() -> bool:
-	return state in [State.FLYING, State.LOOSE, State.HOOKED]
+## True while something other than the robot is holding the plug.
+func is_anchored() -> bool:
+	return state == State.HOOKED or state == State.PLUGGED
+
+
+## The most cable that can be out right now.
+func max_length() -> float:
+	return stats.plugged_length if state == State.PLUGGED else stats.cable_length
 
 
 # --- Actions -----------------------------------------------------------------
@@ -80,22 +90,28 @@ func can_pick_up() -> bool:
 
 func plug_into(socket: Socket) -> void:
 	_set_state(State.PLUGGED)
+	hook_body = null
+	retract_left = INF
 	head_pos = socket.plug_point()
+	path.reset(head_pos, player.attach_point())
+	length = clampf(path.length() + 0.15, MIN_LENGTH, max_length())
 	head_dir = -socket.global_basis.z
 
 
 ## Lets go of whatever the plug is on or near and winds it home.
 func release() -> void:
-	if state == State.HOOKED:
+	if is_anchored():
 		Sfx.play("release")
 	hook_body = null
 	_set_state(State.LOOSE)
 	_auto_reel = true
+	length = path.length()
 
 
 ## Drops the plug out of the robot's hands.
 func drop() -> void:
 	_set_state(State.LOOSE)
+	path.reset(head_pos, player.attach_point())
 	head_vel = player.velocity
 	length = CARRIED_LENGTH
 
@@ -108,25 +124,24 @@ func throw_at(target: Vector3) -> void:
 	head_pos = from
 	head_vel = launch_velocity(from, target)
 	length = stats.cable_length
-	_last_clear = player.attach_point()
+	path.reset(from, player.attach_point())
 	last_result = ""
 	Sfx.play("throw")
 
 
 func _set_state(to: State) -> void:
 	state = to
-	bends.clear()
 	_auto_reel = false
 	winching = false
 	taut = false
-	_last_clear = player.attach_point()
+	pulling = false
 
 
 # --- Aiming ------------------------------------------------------------------
 
 func throw_origin() -> Vector3:
 	var hand := player.hand_point()
-	return hand if _clear(player.attach_point(), hand) else player.attach_point()
+	return hand if _ray(player.attach_point(), hand, WORLD).is_empty() else player.attach_point()
 
 
 ## Velocity that lands the head on `target`, or the longest throw that way if it is out of reach.
@@ -166,11 +181,41 @@ func predict(target: Vector3, dt: float) -> Dictionary:
 func _step_head(pos: Vector3, vel: Vector3, dt: float) -> Dictionary:
 	var g := -player.up * GRAVITY
 	var move := vel * dt + g * dt * dt * 0.5
-	var reach := move + move.normalized() * HEAD_RADIUS
-	var hit := _ray(pos, pos + reach, WORLD | PROPS)
+	var hit := _sweep(pos, move)
 	if hit:
-		return {"pos": hit.position + hit.normal * HEAD_RADIUS, "vel": vel, "hit": hit}
+		return {"pos": hit.stop, "vel": vel, "hit": hit}
 	return {"pos": pos + move, "vel": vel + g * dt, "hit": {}}
+
+
+## Moves the whole round head rather than a thin line, so it cannot squeeze past a bar.
+func _sweep(pos: Vector3, move: Vector3) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var ignore: Array[RID] = []
+	for attempt in 4:
+		_flight_shape.exclude = ignore
+		_flight_shape.margin = 0.0
+		_flight_shape.transform.origin = pos
+		_flight_shape.motion = move
+		var travel := space.cast_motion(_flight_shape)
+		if travel[1] >= 1.0:
+			return {}
+		_flight_shape.transform.origin = pos + move * travel[1]
+		_flight_shape.motion = Vector3.ZERO
+		_flight_shape.margin = 0.02
+		var touch := space.get_rest_info(_flight_shape)
+		if touch.is_empty():
+			# Something is there even if the contact is too faint to measure: stop dead.
+			var found := space.intersect_shape(_flight_shape, 1)
+			var body: Object = found[0].collider if found else null
+			return {"position": pos + move.normalized() * HEAD_RADIUS, "normal": -move.normalized(),
+					"stop": pos + move * travel[0], "collider": body}
+		if move.dot(touch.normal) >= 0.0:
+			# Only leaving something it was resting on. Look for anything else in the way.
+			ignore.append(touch.rid)
+			continue
+		return {"position": touch.point, "normal": touch.normal, "stop": pos + move * travel[0],
+				"collider": instance_from_id(touch.collider_id)}
+	return {}
 
 
 ## "catches", or the reason it will bounce off.
@@ -178,6 +223,8 @@ func judge_catch(hit: Dictionary, vel: Vector3) -> String:
 	var n: Vector3 = hit.normal
 	var square := absf(vel.normalized().dot(n))
 	var body: Object = hit.collider
+	if body == null:
+		return "glancing"
 	if body is RigidBody3D:
 		return "catches" if square > 0.45 else "glancing"
 	if body is GreyBlock:
@@ -197,7 +244,9 @@ func _near_edge(at: Vector3, n: Vector3) -> bool:
 		var back := player.attach_point() - at
 		back = (back - up * back.dot(up)).normalized()
 		return _ray(at + up * 0.1 + back * 0.5, at - up * 0.3 + back * 0.5, WORLD).is_empty()
-	if absf(n.dot(up)) > 0.3:
+	if n.dot(up) > 0.15:
+		return true # Resting right on the lip itself.
+	if n.dot(up) < -0.3:
 		return false
 	# On a side: there has to be a top just above it.
 	var above := at + n * 0.05 + up * 0.5
@@ -214,24 +263,24 @@ func before_move(dt: float, pull: bool, let_out: bool) -> void:
 		_fire_released = true
 	taut = false
 	winching = false
-	pulling = state == State.HOOKED and pull and _fire_released
+	pulling = is_anchored() and pull and _fire_released
 	match state:
 		State.FLYING:
 			_fly(dt)
 		State.LOOSE:
 			_drift(dt, pull and _fire_released)
-		State.HOOKED:
-			_hold(dt, pull and _fire_released, let_out)
+		State.HOOKED, State.PLUGGED:
+			_hold(dt, pulling, let_out)
 
 
 func after_move(dt: float) -> void:
-	var attach := player.attach_point()
-	if state == State.HOOKED:
+	if is_anchored():
 		# Take up whatever stretch the movement step left behind.
-		var over := path_length(attach) - length
+		_trace()
+		var over := path.length() - length
 		if over > 0.02 and not _pulls_body():
-			player.move_and_collide((_last_anchor() - attach).normalized() * minf(over, 0.15))
-			attach = player.attach_point()
+			player.move_and_collide((path.anchor() - path.root).normalized() * minf(over, 0.15))
+			_trace()
 	elif state == State.CARRIED:
 		head_pos = player.hand_point()
 		head_dir = player.facing
@@ -243,28 +292,26 @@ func _fly(dt: float) -> void:
 	head_pos = s.pos
 	head_vel = s.vel
 	head_dir = head_vel.normalized()
-	_wrap(player.attach_point())
+	_trace()
 	if s.hit:
 		last_result = judge_catch(s.hit, head_vel)
 		if last_result == "catches":
 			_catch(s.hit)
 		else:
 			_bounce(s.hit)
-	elif head_pos.distance_to(player.attach_point()) > stats.cable_length:
+	elif path.length() > stats.cable_length:
 		last_result = "out of reach"
 		_miss()
 		head_vel *= 0.15
 
 
 func _catch(hit: Dictionary) -> void:
-	var wraps := bends.duplicate()
 	_set_state(State.HOOKED)
-	bends.assign(wraps)
 	hook_body = hit.collider
 	_hook_local = hook_body.global_transform.affine_inverse() * head_pos
 	head_dir = -hit.normal
 	retract_left = stats.retract_range
-	length = clampf(path_length(player.attach_point()) + 0.15, MIN_LENGTH, stats.cable_length)
+	length = clampf(path.length() + 0.15, MIN_LENGTH, stats.cable_length)
 	if hook_body is RigidBody3D:
 		hook_body.apply_impulse(head_vel * 0.08, head_pos - hook_body.global_position)
 	head_vel = Vector3.ZERO
@@ -279,19 +326,16 @@ func _bounce(hit: Dictionary) -> void:
 
 
 func _miss() -> void:
-	var wraps := bends.duplicate()
 	_set_state(State.LOOSE)
-	bends.assign(wraps)
-	length = clampf(path_length(player.attach_point()) + 0.6, 1.0, stats.cable_length)
+	length = clampf(path.length() + 0.4, 1.0, stats.cable_length)
 
 
 func _drift(dt: float, pull: bool) -> void:
 	if pull:
 		_auto_reel = true
-	var attach := player.attach_point()
 	if _auto_reel:
 		length -= AUTO_REEL_SPEED * dt
-		if path_length(attach) < 1.2 or length < 0.5:
+		if path.length() < 1.2 or length < 0.5:
 			stow()
 			return
 	else:
@@ -304,59 +348,79 @@ func _drift(dt: float, pull: bool) -> void:
 			head_vel = head_vel.bounce(s.hit.normal) * 0.3
 			if head_vel.length() < 1.0:
 				head_vel = Vector3.ZERO
-	_wrap(attach)
-	# A loose head has little weight, so the cable drags it rather than the player.
-	var over := path_length(attach) - length
-	while over > 0.0:
-		var toward := bends[0] if not bends.is_empty() else attach
-		var gap := toward - head_pos
-		var step := minf(over, gap.length())
-		if not _auto_reel:
-			var hit := _ray(head_pos, head_pos + gap.normalized() * (step + HEAD_RADIUS), WORLD)
-			if hit:
-				head_pos += (gap - hit.normal * gap.dot(hit.normal)).limit_length(step)
-				break
-		head_pos += gap.normalized() * step
-		head_dir = -gap.normalized() if gap.length() > 0.01 else head_dir
-		over -= step
-		if not bends.is_empty() and head_pos.distance_to(bends[0]) < 0.05:
-			bends.pop_front()
-		elif step <= 0.0001 or bends.is_empty():
+	_trace()
+	# A loose head has little weight, so the cable drags it rather than the player. It follows
+	# the cable, and the cable is always clear, so the head cannot be dragged through things.
+	var over := path.length() - length
+	while over > 0.0001:
+		var gap := path.lead() - head_pos
+		var go := minf(over, gap.length())
+		if go > 0.0001:
+			head_pos += gap.normalized() * go
+			head_dir = -gap.normalized()
+			over -= go
+			if not _auto_reel:
+				head_vel -= gap.normalized() * minf(0.0, head_vel.dot(gap.normalized()))
+			_trace()
+		if path.bends.is_empty():
 			break
+		if head_pos.distance_to(path.bends[0].at) < 0.02:
+			path.bends.pop_front()
+		elif go <= 0.0001:
+			break
+	if not _auto_reel:
+		_lift_off_surface()
+
+
+## The cable hugs corners more tightly than the plug can, so keep the plug's own width clear.
+func _lift_off_surface() -> void:
+	_flight_shape.exclude = []
+	_flight_shape.margin = 0.0
+	_flight_shape.motion = Vector3.ZERO
+	_flight_shape.transform.origin = head_pos
+	var touch := get_world_3d().direct_space_state.get_rest_info(_flight_shape)
+	if touch.is_empty():
+		return
+	var depth: float = HEAD_RADIUS - (head_pos - touch.point).dot(touch.normal)
+	var to: Vector3 = head_pos + touch.normal * clampf(depth, 0.0, HEAD_RADIUS)
+	if path.clear(head_pos, to) and path.clear(to, path.lead()):
+		head_pos = to
+		_trace()
 
 
 func _hold(dt: float, pull: bool, let_out: bool) -> void:
-	if not is_instance_valid(hook_body):
-		release()
-		return
-	head_pos = hook_body.global_transform * _hook_local
-	var attach := player.attach_point()
-	_wrap(attach)
-	var path := path_length(attach)
+	if state == State.HOOKED:
+		if not is_instance_valid(hook_body):
+			release()
+			return
+		head_pos = hook_body.global_transform * _hook_local
+	_trace()
+	var used := path.length()
 	if let_out:
-		var more := minf(LET_OUT_SPEED * dt, stats.cable_length - length)
+		var more := maxf(0.0, minf(LET_OUT_SPEED * dt, max_length() - length))
 		length += more
-		retract_left = minf(retract_left + more, stats.retract_range)
+		if state == State.HOOKED:
+			retract_left = minf(retract_left + more, stats.retract_range)
 	elif pull:
 		# The winch stalls instead of straining the cable.
-		if retract_left > 0.0 and length > MIN_LENGTH and length > path - 0.5:
+		if retract_left > 0.0 and length > MIN_LENGTH and length > used - 0.5:
 			var less := minf(stats.winch_speed * dt, length - MIN_LENGTH)
 			length -= less
-			if path >= length:
+			if used >= length:
 				winching = true
 				retract_left -= less
 				stats.spend(stats.winch_drain * dt)
 	elif player.is_on_floor():
 		# The spool follows the player around, then locks when they leave the ground.
-		length = clampf(path + 0.15, MIN_LENGTH, stats.cable_length)
+		length = clampf(used + 0.15, MIN_LENGTH, max_length())
 
-	taut = path >= length - 0.01
+	taut = used >= length - 0.01
 	if taut:
-		_apply_tension(attach, path - length)
+		_apply_tension(used - length)
 
 
-func _apply_tension(attach: Vector3, over: float) -> void:
-	var dir := (_last_anchor() - attach).normalized()
+func _apply_tension(over: float) -> void:
+	var dir := (path.anchor() - path.root).normalized()
 	var player_give := 1.0 / (player.MASS * (4.0 if player.is_on_floor() else 1.0))
 	var closing := player.velocity.dot(dir)
 	var body_give := 0.0
@@ -365,7 +429,7 @@ func _apply_tension(attach: Vector3, over: float) -> void:
 	var body: RigidBody3D
 	if hook_body is RigidBody3D:
 		body = hook_body
-		body_dir = ((bends[0] if not bends.is_empty() else attach) - head_pos).normalized()
+		body_dir = (path.lead() - head_pos).normalized()
 		arm = head_pos - body.global_position
 		body_give = 1.0 / body.mass
 		closing += (body.linear_velocity + body.angular_velocity.cross(arm)).dot(body_dir)
@@ -384,73 +448,8 @@ func _pulls_body() -> bool:
 	return hook_body is RigidBody3D and hook_body.mass < player.MASS
 
 
-# --- Wrapping ----------------------------------------------------------------
-
-func path_length(attach: Vector3) -> float:
-	var total := 0.0
-	var at := head_pos
-	for b in bends:
-		total += at.distance_to(b)
-		at = b
-	return total + at.distance_to(attach)
-
-
-func _last_anchor() -> Vector3:
-	return head_pos if bends.is_empty() else bends.back()
-
-
-func _wrap(attach: Vector3) -> void:
-	while not bends.is_empty():
-		var corner: Vector3 = bends.back()
-		var beyond := head_pos if bends.size() == 1 else bends[-2]
-		if _can_straighten(attach, corner, beyond):
-			bends.pop_back()
-		else:
-			break
-	for i in 4:
-		var anchor := _last_anchor()
-		if _clear(attach, anchor):
-			_last_clear = attach
-			return
-		if bends.size() > 24 or not _clear(_last_clear, anchor):
-			return
-		# Find the moment the cable first touched something, and bend it there.
-		var free := _last_clear
-		var blocked := attach
-		for k in 14:
-			var mid := free.lerp(blocked, 0.5)
-			if _clear(mid, anchor):
-				free = mid
-			else:
-				blocked = mid
-		var near := _ray(blocked, anchor, WORLD)
-		var far := _ray(anchor, blocked, WORLD)
-		if near.is_empty() or far.is_empty():
-			return
-		var at: Vector3 = far.position
-		var out: Vector3 = near.normal + far.normal
-		if out.length() < 0.2:
-			out = Geometry3D.get_closest_point_to_segment(at, free, anchor) - at
-		at += out.normalized() * 0.07
-		if at.distance_to(anchor) < 0.03 or not _clear(at, anchor):
-			return
-		bends.append(at)
-		_last_clear = free
-
-
-func _can_straighten(attach: Vector3, corner: Vector3, beyond: Vector3) -> bool:
-	for t in [0.0, 0.35, 0.7, 1.0]:
-		if not _clear(attach, corner.lerp(beyond, t)):
-			return false
-	return true
-
-
-func _clear(a: Vector3, b: Vector3) -> bool:
-	var d := b - a
-	if d.length() < 0.1:
-		return true
-	var inset := d.normalized() * 0.03
-	return _ray(a + inset, b - inset, WORLD).is_empty()
+func _trace() -> void:
+	path.step(head_pos, player.attach_point(), get_world_3d().direct_space_state)
 
 
 func _ray(a: Vector3, b: Vector3, mask: int) -> Dictionary:
@@ -461,27 +460,24 @@ func _ray(a: Vector3, b: Vector3, mask: int) -> Dictionary:
 # --- Visuals -----------------------------------------------------------------
 
 func _update_visuals(dt: float) -> void:
-	var path := PackedVector3Array([player.cable_root()])
-	for i in range(bends.size() - 1, -1, -1):
-		path.append(bends[i])
-	path.append(head_pos)
-	if state == State.HOOKED and taut:
-		path.insert(1, player.grip_point())
 	var g := -player.up * GRAVITY
 	match state:
 		State.STOWED:
-			_cable.simulate(PackedVector3Array([path[0]]), STOWED_LENGTH, g, true, dt)
+			_cable.simulate(PackedVector3Array([player.cable_root()]), STOWED_LENGTH, g, true, dt)
 			var end := _cable.points[Cable.COUNT - 1]
 			head_dir = (end - _cable.points[Cable.COUNT - 4]).normalized()
 			head_pos = end
-		State.CARRIED, State.PLUGGED:
-			_cable.simulate(path, CARRIED_LENGTH, g, false, dt)
-		State.FLYING:
-			_cable.simulate(path, path_length(path[0]) * 1.1, g, false, dt)
-		State.HOOKED when taut:
-			_cable.simulate(path, 0.0, g, false, dt)
+		State.CARRIED:
+			_cable.simulate(PackedVector3Array([player.cable_root(), head_pos]), CARRIED_LENGTH, g, false, dt)
 		_:
-			_cable.simulate(path, maxf(length, 0.5), g, false, dt)
+			var line := _visible_path()
+			var used := _cable._length(line)
+			var slack := 0.0
+			if state == State.FLYING:
+				slack = used * 0.08
+			elif not taut:
+				slack = maxf(0.0, length - path.length())
+			_cable.simulate(line, used + slack, g, false, dt)
 	_head.global_position = head_pos
 	if head_dir.length_squared() > 0.5:
 		var side := Vector3.UP if absf(head_dir.y) < 0.95 else Vector3.RIGHT
@@ -489,9 +485,26 @@ func _update_visuals(dt: float) -> void:
 		_head.global_basis = _head.global_basis.orthonormalized().slerp(want, 1.0 - exp(-25.0 * dt))
 
 
+## The real path, plus the last bit from the robot's hands or middle to its back.
+func _visible_path() -> PackedVector3Array:
+	var line := PackedVector3Array([player.cable_root()])
+	var next := path.anchor()
+	if is_anchored() and taut and not player.is_on_floor() and path.clear(player.grip_point(), next):
+		line.append(player.grip_point())
+	elif not path.clear(player.cable_root(), next):
+		line.append(player.attach_point())
+	for i in range(path.bends.size() - 1, -1, -1):
+		line.append(path.bends[i].at)
+	line.append(head_pos)
+	return line
+
+
 ## Call after teleporting, so the cable does not whip across the room.
 func reset_cable() -> void:
-	_cable.reset(player.cable_root(), head_pos)
+	if state == State.STOWED:
+		head_pos = player.cable_root()
+	path.reset(head_pos, player.attach_point())
+	_cable.reset(PackedVector3Array([player.cable_root(), head_pos]))
 
 
 func _build_head() -> Node3D:

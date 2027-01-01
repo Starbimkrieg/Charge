@@ -2,7 +2,8 @@ class_name Hud
 extends CanvasLayer
 ## Prototype readouts. Plain on purpose.
 
-const HELP := """WASD  move        Mouse  look        Space  jump
+const HELP := """Tab  body status
+WASD  move        Mouse  look        Space  jump
 E  lift the plug / put it down / let go
 Left click  throw, or slam into a nearby socket
 Right click (hold)  aim
@@ -19,12 +20,20 @@ var _prompt := Label.new()
 var _info := Label.new()
 var _help := Label.new()
 var _fade := ColorRect.new()
+var _optics := ColorRect.new()
 var _dot := ColorRect.new()
 var _fill := StyleBoxFlat.new()
 var _info_time := 0.0
 
 
 func _ready() -> void:
+	_optics.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_optics.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shader := ShaderMaterial.new()
+	shader.shader = preload("res://scripts/optics.gdshader")
+	_optics.material = shader
+	add_child(_optics)
+
 	_fade.color = Color(0, 0, 0, 0)
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -85,6 +94,9 @@ func _process(delta: float) -> void:
 	_fill.bg_color = Color(0.9, 0.25, 0.15).lerp(Color(1.0, 0.72, 0.35), clampf(charge * 2.0, 0.0, 1.0))
 	_prompt.text = _prompt_text()
 	_dot.visible = player.aiming
+	var blur := 1.0 - player.stats.health(&"optics")
+	_optics.visible = blur > 0.01
+	(_optics.material as ShaderMaterial).set_shader_parameter("damage", blur)
 	_info_time -= delta
 	_info.visible = _info_time > 0.0
 	_fade.color.a = move_toward(_fade.color.a, 1.0 if player.mode == Player.Mode.ASLEEP else 0.0, delta * 0.5)
@@ -93,8 +105,6 @@ func _process(delta: float) -> void:
 func _prompt_text() -> String:
 	var tail := player.tail
 	match player.mode:
-		Player.Mode.PLUGGED:
-			return "Charging.  E to unplug"
 		Player.Mode.ASLEEP, Player.Mode.TUMBLING:
 			return ""
 	match tail.state:
@@ -108,6 +118,8 @@ func _prompt_text() -> String:
 			if tail.retract_left <= 0.0:
 				return "Winch is at its limit"
 			return "Hold left click to pull.  Space or E to let go"
+		Tail.State.PLUGGED:
+			return "Charging.  E to unplug"
 		Tail.State.LOOSE:
 			return "E to pick it up" if tail.can_pick_up() else "Missed: %s.  E to reel in" % tail.last_result \
 					if tail.last_result not in ["", "catches"] else ""
@@ -116,6 +128,6 @@ func _prompt_text() -> String:
 
 func _on_landed(report: Dictionary) -> void:
 	_info_time = 3.0
-	_info.text = "Landed at %.0f, %s.  Damage: %.0f%s" % [report.speed,
-			"braced" if report.braced else "NOT braced", report.severity,
+	_info.text = "Fell %d cm, %s.  Damage: %d%s" % [roundi(report.height * 10.0),
+			"braced" if report.braced else "NOT braced", roundi(report.severity),
 			"  (lost control)" if report.tumbled else ""]

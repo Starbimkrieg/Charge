@@ -9,24 +9,24 @@
 radius = 0.28
 height = 1.0
 
-[node name="Player" type="CharacterBody3D" unique_id=788232138]
+[node name="Player" type="CharacterBody3D" unique_id=176970546]
 collision_layer = 4
 collision_mask = 3
 script = ExtResource("1_dqkch")
 
-[node name="Shape" type="CollisionShape3D" parent="." unique_id=1115813765]
+[node name="Shape" type="CollisionShape3D" parent="." unique_id=2006838768]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
 shape = SubResource("CapsuleShape3D_smehm")
 
-[node name="Robot" type="Node3D" parent="." unique_id=1721484500]
+[node name="Robot" type="Node3D" parent="." unique_id=473676771]
 script = ExtResource("2_qlg0r")
 
-[node name="Tail" type="Node3D" parent="." unique_id=1731396621]
+[node name="Tail" type="Node3D" parent="." unique_id=46804019]
 script = ExtResource("3_tuyoq")
 
-[node name="CameraRig" type="Node3D" parent="." unique_id=1560703819]
+[node name="CameraRig" type="Node3D" parent="." unique_id=118612195]
 script = ExtResource("4_fjrip")
 
-[node name="Camera3D" type="Camera3D" parent="CameraRig" unique_id=87646489]
+[node name="Camera3D" type="Camera3D" parent="CameraRig" unique_id=1811499577]
 current = true
 far = 200.0

@@ -2,7 +2,7 @@
 
 Working title. A grimdark 3D metroidvania about a very small robot and its charger tail.
 
-This is the first prototype: movement, the camera and the tail, in a greybox kitchen.
+This is the first prototype: movement, the camera, the tail and body damage, in a greybox kitchen.
 
 ## Play it
 
@@ -22,19 +22,25 @@ steps, metal handles and rails can be hooked, and the gap has to be swung across
 | Left click | Throw, or slam the plug into a nearby socket |
 | Left click (hold) while hooked | Pull |
 | Q (hold) while hooked | Let out cable |
+| Tab | Body status. Hover over a part for details. The game keeps running |
 | R / H / Esc | Restart / hide help / free the mouse |
 
 Gamepads work too: sticks, A to jump, X for the plug, triggers to aim and throw or pull,
-left shoulder to let out cable.
+left shoulder to let out cable, Y for body status and the D-pad to pick a part.
+
+There is no repair yet, so press R for a fresh robot.
 
 ## Where things are
 
 | File | What it does |
 | --- | --- |
-| `scripts/player_state.gd` | Battery and tail numbers. **Tune cable length, winch and throw here** |
-| `scripts/tail.gd` | The tail: throwing, catching, pulling, wrapping around corners |
+| `scripts/player_state.gd` | Battery, tail numbers and what damage does. **Tune cable length, winch and throw here** |
+| `scripts/body_part.gd` | One damageable part: health, weaknesses, recent hits |
+| `scripts/tail.gd` | The tail: throwing, catching, pulling, letting go |
+| `scripts/cable_path.gd` | Keeps the cable solid: which corners and bars it is bent around |
 | `scripts/cable.gd` | How the cable looks. Has no effect on gameplay |
-| `scripts/player.gd` | Movement, falling, landing, climbing ledges, sockets |
+| `scripts/player.gd` | Movement, falling, landing, climbing ledges, sockets. Fall damage numbers are at the top |
+| `scripts/status_screen.gd` | The Tab screen. The picture itself is `robot_diagram.gd` |
 | `scripts/camera_rig.gd` | Third-person camera |
 | `scripts/grey_block.gd` | Resizable building block, with its surface and whether it can be hooked |
 | `scenes/kitchen.tscn` | The level |

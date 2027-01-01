@@ -1,20 +1,28 @@
 class_name Cable
 extends MeshInstance3D
-## The visible rope. Purely cosmetic: Tail decides what the cable really does.
+## The visible rope. Purely cosmetic: CablePath decides where the cable really runs.
 
-const COUNT := 44
+const COUNT := 40
 const RADIUS := 0.045
 const SIDES := 6
-const ITERATIONS := 14
+const SUBSTEPS := 2
+const ITERATIONS := 9
 
 var points := PackedVector3Array()
+## Last spot known to be outside solid things, per point. Points can never cross a wall,
+## because each one is always traced from here.
+var _safe := PackedVector3Array()
 var _prev := PackedVector3Array()
 var _mesh := ImmediateMesh.new()
+var _query := PhysicsRayQueryParameters3D.new()
+var _space: PhysicsDirectSpaceState3D
+var _pending := 0.0
 
 
 func _ready() -> void:
 	top_level = true
 	mesh = _mesh
+	_query.collision_mask = Tail.WORLD
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.09, 0.09, 0.1)
 	mat.roughness = 0.55
@@ -22,83 +30,150 @@ func _ready() -> void:
 	material_override = mat
 
 
-func reset(from: Vector3, to: Vector3) -> void:
+## Lays the whole cable along a path that is known to be clear.
+func reset(path: PackedVector3Array) -> void:
 	points.resize(COUNT)
 	for i in COUNT:
-		points[i] = from.lerp(to, float(i) / (COUNT - 1))
+		points[i] = _along(path, float(i) / (COUNT - 1))
 	_prev = points.duplicate()
+	_safe = points.duplicate()
 
 
 ## `path` runs from the player to the plug head. With `free_end` the head just dangles.
 func simulate(path: PackedVector3Array, length: float, gravity: Vector3, free_end: bool, dt: float) -> void:
 	if points.is_empty():
-		reset(path[0], path[path.size() - 1])
-	var path_len := 0.0
-	for i in range(1, path.size()):
-		path_len += path[i].distance_to(path[i - 1])
-	if not free_end and length - path_len < 0.05 + length * 0.015:
-		_lay_taut(path, path_len)
-		return
+		reset(path)
+	# Sixty updates a second are plenty for looks.
+	_pending += dt
+	if _pending >= 1.0 / 61.0:
+		_space = get_world_3d().direct_space_state
+		var path_len := _length(path)
+		if not free_end and length - path_len < 0.05 + length * 0.015:
+			_lay_taut(path)
+		else:
+			_hang(path, path_len, length, gravity, free_end)
+		_pending = 0.0
+	points[0] = path[0]
+	if not free_end:
+		points[COUNT - 1] = path[-1]
 
-	var space := get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.ZERO, Tail.WORLD)
-	for i in range(1, COUNT):
-		var old := points[i]
-		var step := (old - _prev[i]) * 0.985 + gravity * dt * dt
-		_prev[i] = old
-		points[i] = old + step.limit_length(0.6)
 
+func _lay_taut(path: PackedVector3Array) -> void:
+	for i in COUNT:
+		var target := _along(path, float(i) / (COUNT - 1))
+		_prev[i] = points[i]
+		points[i] = points[i].lerp(target, 0.6)
+		_safe[i] = target
+
+
+func _hang(path: PackedVector3Array, path_len: float, length: float, gravity: Vector3, free_end: bool) -> void:
 	var pins := {0: path[0]}
 	if not free_end:
-		pins[COUNT - 1] = path[path.size() - 1]
-		# Bends stay put at their distance from the head.
-		var from_head := 0.0
-		for i in range(path.size() - 2, 0, -1):
-			from_head += path[i].distance_to(path[i + 1])
-			var index := roundi((1.0 - from_head / length) * (COUNT - 1))
-			pins[clampi(index, 1, COUNT - 2)] = path[i]
-
+		pins[COUNT - 1] = path[-1]
+		# The cable stays hung over every bend it has, slack or not.
+		var walked := 0.0
+		for i in range(1, path.size() - 1):
+			walked += path[i].distance_to(path[i - 1])
+			pins[clampi(roundi(walked / path_len * (COUNT - 1)), 1, COUNT - 2)] = path[i]
 	var rest := length / (COUNT - 1)
-	for n in ITERATIONS:
+	var h := _pending / SUBSTEPS
+	for s in SUBSTEPS:
+		for i in range(1, COUNT):
+			var old := points[i]
+			var move := (old - _prev[i]) * 0.985 + gravity * h * h
+			_prev[i] = old
+			points[i] = old + move.limit_length(0.3)
+		for n in ITERATIONS:
+			for i in pins:
+				points[i] = pins[i]
+			for i in range(1, COUNT):
+				var d := points[i] - points[i - 1]
+				var dist := d.length()
+				if dist > rest:
+					var fix := d * (0.5 * (dist - rest) / dist)
+					points[i - 1] += fix
+					points[i] -= fix
+		if free_end:
+			# A dangling cable must never stretch, or the plug gets flung about.
+			for i in range(1, COUNT):
+				points[i] = points[i - 1] + (points[i] - points[i - 1]).limit_length(rest)
 		for i in pins:
 			points[i] = pins[i]
-		for i in range(1, COUNT):
-			var d := points[i] - points[i - 1]
-			var dist := d.length()
-			if dist > rest:
-				var fix := d * (0.5 * (dist - rest) / dist)
-				points[i - 1] += fix
-				points[i] -= fix
-	for i in pins:
-		points[i] = pins[i]
+			_safe[i] = pins[i]
+		_collide_points(pins)
+		_collide_pieces(pins)
+	# Snagged on the wrong side of something: lay it out again rather than stretch.
+	for i in range(1, COUNT):
+		if points[i].distance_to(points[i - 1]) > rest * 3.0 + 0.25:
+			reset(path)
+			return
 
+
+func _collide_points(pins: Dictionary) -> void:
 	for i in range(1, COUNT):
 		if pins.has(i):
 			continue
-		query.from = _prev[i]
-		query.to = points[i] + (points[i] - _prev[i]).normalized() * RADIUS
-		var hit := space.intersect_ray(query)
+		var from := _safe[i]
+		var move := points[i] - from
+		if move.length_squared() < 0.0000001:
+			points[i] = from
+			continue
+		var hit := _ray(from, points[i] + move.normalized() * RADIUS)
 		if hit:
-			points[i] = hit.position + hit.normal * RADIUS
-			# Friction, so the cable drags instead of sliding.
-			_prev[i] = points[i].lerp(_prev[i], 0.25)
-			_prev[i] += hit.normal * maxf(0.0, (points[i] - _prev[i]).dot(hit.normal))
+			var n: Vector3 = hit.normal
+			# Keep the part of the move that runs along the surface.
+			var slide := move - n * move.dot(n)
+			var at: Vector3 = hit.position + n * RADIUS
+			var rest_of := slide * 0.5 * (1.0 - clampf(from.distance_to(at) / move.length(), 0.0, 1.0))
+			if rest_of.length_squared() > 0.000001 and _ray(at, at + rest_of + rest_of.normalized() * RADIUS).is_empty():
+				at += rest_of
+			if not _ray(from, at).is_empty():
+				at = from
+			points[i] = at
+			_prev[i] = at - (at - _prev[i]) * 0.3
+			_prev[i] += n * (at - _prev[i]).dot(n)
+		_safe[i] = points[i]
 
 
-func _lay_taut(path: PackedVector3Array, path_len: float) -> void:
-	var seg := 1
-	var walked := 0.0
-	for i in COUNT:
-		var want := path_len * i / (COUNT - 1)
-		while seg < path.size() - 1 and walked + path[seg].distance_to(path[seg - 1]) < want:
-			walked += path[seg].distance_to(path[seg - 1])
-			seg += 1
-		var span := path[seg].distance_to(path[seg - 1])
-		var target := path[seg - 1].lerp(path[seg], clampf((want - walked) / maxf(span, 0.001), 0.0, 1.0))
-		_prev[i] = points[i]
-		points[i] = points[i].lerp(target, 0.35)
-	points[0] = path[0]
-	points[COUNT - 1] = path[path.size() - 1]
+## Stops the cable sinking through a corner or a thin bar between two points.
+func _collide_pieces(pins: Dictionary) -> void:
+	for i in range(1, COUNT):
+		var one := _ray(points[i - 1], points[i])
+		if one.is_empty():
+			continue
+		var two := _ray(points[i], points[i - 1])
+		var out: Vector3 = one.normal + (two.normal if two else Vector3.ZERO)
+		if out.length() < 0.1:
+			out = one.normal
+		out = out.normalized() * 0.06
+		for k in [i - 1, i]:
+			if not pins.has(k) and _ray(points[k], points[k] + out).is_empty():
+				points[k] += out
+				_prev[k] = points[k]
+				_safe[k] = points[k]
+
+
+func _ray(a: Vector3, b: Vector3) -> Dictionary:
+	_query.from = a
+	_query.to = b
+	return _space.intersect_ray(_query)
+
+
+func _length(path: PackedVector3Array) -> float:
+	var total := 0.0
+	for i in range(1, path.size()):
+		total += path[i].distance_to(path[i - 1])
+	return total
+
+
+func _along(path: PackedVector3Array, ratio: float) -> Vector3:
+	var left := _length(path) * ratio
+	for i in range(1, path.size()):
+		var span := path[i].distance_to(path[i - 1])
+		if left <= span or i == path.size() - 1:
+			return path[i - 1].lerp(path[i], clampf(left / maxf(span, 0.0001), 0.0, 1.0))
+		left -= span
+	return path[-1]
 
 
 func _process(_delta: float) -> void:

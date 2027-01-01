@@ -7,7 +7,7 @@ signal landed(report: Dictionary)
 signal slept
 signal woke
 
-enum Mode { NORMAL, SLAMMING, PLUGGED, MANTLING, TUMBLING, ASLEEP }
+enum Mode { NORMAL, SLAMMING, MANTLING, TUMBLING, ASLEEP }
 
 const MASS := 5.0
 const GRAVITY := 24.0
@@ -17,12 +17,15 @@ const JUMP_SPEED := 8.6
 const CARRY_JUMP_SPEED := 6.0
 const SOCKET_RANGE := 2.4
 
-## Landing speeds, in units per second.
-const SOFT_LANDING := 11.0
-const TUMBLE_BRACED := 20.0
-const TUMBLE_UNBRACED := 11.0
+## Drops up to this height are free. A standing jump is about 1.6, so jumping never hurts.
+const SAFE_FALL := 2.0
+## Falls higher than this knock the robot over, with and without bracing.
+const TUMBLE_BRACED := 8.3
+const TUMBLE_UNBRACED := 3.0
+## Damage per unit fallen past the safe height.
+const FALL_DAMAGE := 4.0
 ## How much worse a landing is without the legs out in front.
-const UNBRACED_MULTIPLIER := 1.8
+const UNBRACED_MULTIPLIER := 2.2
 
 @export var stats: PlayerState
 @export var start_socket: Socket
@@ -36,8 +39,12 @@ var braced := true
 var last_landing := {}
 var socket: Socket
 var aim_target := Vector3.ZERO
+## Set while a menu has the mouse. The world keeps running.
+var hands_off := false
 
 var _airborne := false
+var _fault := 0.0
+var _next_fault := 8.0
 var _timer := 0.0
 var _from := Vector3.ZERO
 var _to := Vector3.ZERO
@@ -75,7 +82,16 @@ func cable_root() -> Vector3:
 
 
 func hand_point() -> Vector3:
-	return global_position + up * 1.3
+	return global_position + up * (0.75 if stats.legs_broken() else 1.3)
+
+
+func is_charging() -> bool:
+	return tail.state == Tail.State.PLUGGED
+
+
+## Falling fast enough to get hurt, so it is time to brace.
+func is_falling_hard() -> bool:
+	return not is_on_floor() and -velocity.dot(up) > sqrt(2.0 * GRAVITY * SAFE_FALL)
 
 
 ## Where both hands grip the cable while hanging or pulling.
@@ -87,30 +103,41 @@ func grip_point() -> Vector3:
 
 func _physics_process(dt: float) -> void:
 	_align()
-	if mode == Mode.PLUGGED:
+	if is_charging():
 		stats.charge(socket.charge_rate * dt)
 	elif mode != Mode.ASLEEP:
-		stats.spend(stats.idle_drain * dt)
-	aiming = mode == Mode.NORMAL and tail.state == Tail.State.CARRIED and Input.is_action_pressed("aim")
+		stats.spend(stats.idle_drain * stats.drain_factor() * dt)
+	_run_faults(dt)
+	aiming = mode == Mode.NORMAL and tail.state == Tail.State.CARRIED and not hands_off \
+			and Input.is_action_pressed("aim")
 	aim_target = camera.aim_point(stats.cable_length)
 	match mode:
 		Mode.NORMAL:
-			_read_buttons()
+			if not hands_off:
+				_read_buttons()
 			if mode == Mode.NORMAL:
 				_move(dt)
 			else:
 				tail.after_move(dt)
-		Mode.PLUGGED:
-			velocity = Vector3.ZERO
-			tail.after_move(dt)
-			if Input.is_action_just_pressed("plug") or Input.is_action_just_pressed("jump"):
-				unplug()
 		Mode.SLAMMING:
 			_slam(dt)
 		Mode.MANTLING:
 			_mantle(dt)
 		Mode.TUMBLING, Mode.ASLEEP:
 			_tumble(dt)
+
+
+## Bad internals make the controls cut out for a moment now and then.
+func _run_faults(dt: float) -> void:
+	_fault = maxf(_fault - dt, 0.0)
+	if not stats.has_faults() or mode != Mode.NORMAL:
+		return
+	_next_fault -= dt
+	if _next_fault <= 0.0:
+		_next_fault = randf_range(5.0, 13.0)
+		_fault = 0.4
+		robot.flicker()
+		Sfx.play("zap")
 
 
 func _read_buttons() -> void:
@@ -121,6 +148,8 @@ func _read_buttons() -> void:
 					tail.stow()
 			Tail.State.HOOKED:
 				tail.release()
+			Tail.State.PLUGGED:
+				unplug()
 			Tail.State.STOWED, Tail.State.LOOSE:
 				if is_on_floor() and tail.can_pick_up():
 					tail.lift()
@@ -136,6 +165,8 @@ func _read_buttons() -> void:
 
 
 func wish_direction() -> Vector3:
+	if _fault > 0.0:
+		return Vector3.ZERO
 	var stick := Input.get_vector("move_left", "move_right", "move_back", "move_forward")
 	var forward := camera.flat_forward()
 	return (forward.cross(up) * stick.x + forward * stick.y).limit_length(1.0)
@@ -156,7 +187,7 @@ func _move(dt: float) -> void:
 		if flat.dot(wish) < 12.0:
 			flat += wish * 9.0 * dt
 	elif grounded:
-		var speed := (CARRY_SPEED if carrying else WALK_SPEED) * (0.6 if aiming else 1.0)
+		var speed := (CARRY_SPEED if carrying else WALK_SPEED) * (0.6 if aiming else 1.0) * stats.speed_factor()
 		flat = flat.move_toward(wish * speed, 42.0 * dt)
 	elif wish != Vector3.ZERO:
 		var speed := maxf(flat.length(), WALK_SPEED)
@@ -165,16 +196,16 @@ func _move(dt: float) -> void:
 
 	floor_snap_length = 0.15
 	if Input.is_action_just_pressed("jump"):
-		if grounded:
+		if grounded and not stats.legs_broken():
 			floor_snap_length = 0.0
-			velocity += up * ((CARRY_JUMP_SPEED if carrying else JUMP_SPEED) - rise)
+			velocity += up * ((CARRY_JUMP_SPEED if carrying else JUMP_SPEED) * sqrt(stats.jump_factor()) - rise)
 			Sfx.play("release")
 		elif tail.state == Tail.State.HOOKED:
 			# Let go mid-swing, with a small kick so a good release feels good.
 			tail.release()
 			velocity += up * 3.0
 
-	tail.before_move(dt, Input.is_action_pressed("fire"), Input.is_action_pressed("let_out"))
+	tail.before_move(dt, Input.is_action_pressed("fire") and not hands_off, Input.is_action_pressed("let_out"))
 	if tail.taut and velocity.dot(up) > 0.2:
 		floor_snap_length = 0.0
 
@@ -186,20 +217,26 @@ func _move(dt: float) -> void:
 
 	var before := velocity
 	move_and_slide()
-	_push_props(before)
+	_push_props(before, wish)
 	tail.after_move(dt)
 	_check_landing(before)
 	if mode == Mode.NORMAL:
 		_try_mantle(wish)
 
 
-func _push_props(before: Vector3) -> void:
+func _push_props(before: Vector3, wish: Vector3) -> void:
 	for i in get_slide_collision_count():
 		var hit := get_slide_collision(i)
 		var body := hit.get_collider() as RigidBody3D
-		if body:
-			var push := maxf(0.0, -before.dot(hit.get_normal()))
-			body.apply_impulse(-hit.get_normal() * minf(push, 5.0) * 0.12, hit.get_position() - body.global_position)
+		if body == null:
+			continue
+		var n := hit.get_normal()
+		var impulse := minf(maxf(0.0, -before.dot(n)), 5.0) * 0.12
+		if body.mass < MASS:
+			# Small things get shoved along at a walking pace.
+			var pace := maxf(0.0, -wish.dot(n)) * 2.4 * stats.speed_factor()
+			impulse = maxf(impulse, (pace + body.linear_velocity.dot(n)) * body.mass)
+		body.apply_impulse(-n * impulse, (hit.get_position() - body.global_position) * 0.3)
 
 
 # --- Falling -----------------------------------------------------------------
@@ -220,22 +257,38 @@ func _check_landing(before: Vector3) -> void:
 			var bump := maxf(0.0, -before.dot(get_wall_normal()))
 			if bump > 12.0:
 				braced = false
+				var amount := (bump - 9.0) * 3.0
+				stats.hurt(&"hull", amount * 0.6, &"impact", "Hit a wall")
+				stats.hurt(&"optics", amount * 0.4, &"impact", "Hit a wall")
 				_start_tumble()
 	_airborne = not grounded
 
 
 func _land(speed: float) -> void:
-	var limit := TUMBLE_BRACED if braced else TUMBLE_UNBRACED
-	var severity := maxf(0.0, speed - SOFT_LANDING * (1.0 if braced else 0.6)) \
-			* (1.0 if braced else UNBRACED_MULTIPLIER)
-	last_landing = {"speed": speed, "braced": braced, "severity": severity, "tumbled": speed > limit}
-	if speed > 5.0:
+	# Judge by height: twice the drop, twice the trouble.
+	var height := speed * speed / (2.0 * GRAVITY)
+	var past_safe := maxf(0.0, height - SAFE_FALL)
+	var tumbled := height > (TUMBLE_BRACED if braced else TUMBLE_UNBRACED)
+	var severity := 0.0
+	if past_safe > 0.0:
+		severity = past_safe * FALL_DAMAGE
+		if braced:
+			# Bad legs soak up less, and pass the rest on.
+			severity *= 1.0 + (1.0 - stats.health(&"legs")) * 0.8
+		else:
+			severity *= UNBRACED_MULTIPLIER
+		var what := "Fell %d cm, %s" % [roundi(height * 10.0), "braced" if braced else "not braced"]
+		var spread := {&"legs": 0.7, &"internals": 0.15, &"hull": 0.15} if braced \
+				else {&"hull": 0.4, &"internals": 0.3, &"optics": 0.2, &"legs": 0.1}
+		for id in spread:
+			stats.hurt(id, severity * spread[id], &"impact", what)
 		Sfx.play("thud")
-		robot.squash(clampf(speed / 24.0, 0.1, 0.6))
-		landed.emit(last_landing)
+		camera.shake(clampf(severity / 40.0, 0.15, 0.7))
+	robot.squash(clampf(height * 0.06, 0.0, 0.6))
+	last_landing = {"height": height, "braced": braced, "severity": severity, "tumbled": tumbled}
 	if severity > 0.0:
-		camera.shake(clampf(severity / 30.0, 0.1, 0.7))
-	if speed > limit:
+		landed.emit(last_landing)
+	if tumbled:
 		velocity += up * speed * 0.22
 		_start_tumble()
 	braced = true
@@ -329,7 +382,7 @@ func _mantle(dt: float) -> void:
 		global_position = _to
 		mode = Mode.NORMAL
 		_airborne = false
-		if tail.state == Tail.State.HOOKED and tail.path_length(attach_point()) < 2.0:
+		if tail.state == Tail.State.HOOKED and tail.path.length() < 2.0:
 			tail.release()
 
 
@@ -369,7 +422,8 @@ func _slam(dt: float) -> void:
 
 
 func _plug_in() -> void:
-	mode = Mode.PLUGGED
+	mode = Mode.NORMAL
+	_airborne = false
 	tail.plug_into(socket)
 	socket.surge()
 	camera.shake(0.45)
@@ -378,11 +432,13 @@ func _plug_in() -> void:
 	Sfx.play("zap")
 
 
+## Up close the robot pulls the plug out by hand. Further away it yanks the cable.
 func unplug() -> void:
-	mode = Mode.NORMAL
-	tail.lift()
-	_airborne = false
-	Sfx.play("release")
+	if tail.path.length() < 1.7 and is_on_floor():
+		tail.lift()
+		Sfx.play("release")
+	else:
+		tail.release()
 
 
 func _fall_asleep() -> void:
@@ -405,10 +461,12 @@ func wake_at_socket() -> void:
 	global_position = socket.stand_point(up)
 	facing = -socket.global_basis.z
 	stats.battery = 5.0
+	stats.patch_up_after_sleep()
 	braced = true
 	_airborne = false
 	robot.stop_tumble()
 	camera.face(facing.rotated(up, 0.7))
+	_align()
 	_plug_in()
 	tail.reset_cable()
 	woke.emit()
