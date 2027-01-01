@@ -8,13 +8,13 @@
 [ext_resource type="Script" path="res://scripts/reticle.gd" id="6_umms5"]
 [ext_resource type="Script" path="res://scripts/hud.gd" id="7_ktc20"]
 [ext_resource type="Script" path="res://scripts/status_screen.gd" id="8_bs8bs"]
+[ext_resource type="PackedScene" path="res://scenes/hazards/knife.tscn" id="11_knife"]
+[ext_resource type="PackedScene" path="res://scenes/hazards/hot_plate.tscn" id="11_hot_plate"]
+[ext_resource type="PackedScene" path="res://scenes/hazards/slicer.tscn" id="11_slicer"]
 [ext_resource type="Script" path="res://scripts/scrap_pile.gd" id="9_scrap"]
 [ext_resource type="Script" path="res://scripts/progress.gd" id="10_progr"]
 [ext_resource type="Script" path="res://scripts/upgrade_pickup.gd" id="9_mgft1"]
 [ext_resource type="PackedScene" path="res://scenes/vending_robot.tscn" id="9_vend"]
-[ext_resource type="PackedScene" path="res://scenes/hazards/knife.tscn" id="11_knife"]
-[ext_resource type="PackedScene" path="res://scenes/hazards/hot_plate.tscn" id="11_hot_plate"]
-[ext_resource type="PackedScene" path="res://scenes/hazards/slicer.tscn" id="11_slicer"]
 
 [sub_resource type="Environment" id="Environment_88wuv"]
 background_mode = 1
@@ -328,6 +328,17 @@ script = ExtResource("2_mwmjw")
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -15.96, 18.75, 14)
 script = ExtResource("2_mwmjw")
 
+[node name="Hazards" type="Node3D" parent="."]
+
+[node name="Knife" parent="Hazards" instance=ExtResource("11_knife")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.1, 0, -1)
+
+[node name="HotPlate" parent="Hazards" instance=ExtResource("11_hot_plate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.4, 0, -2.2)
+
+[node name="Slicer" parent="Hazards" instance=ExtResource("11_slicer")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.3, 0, 6.5)
+
 [node name="Props" type="Node3D" parent="." unique_id=1781338663]
 
 [node name="SugarCube1" type="RigidBody3D" parent="Props" unique_id=1980180764]
@@ -413,17 +424,6 @@ amount = 12
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 8.3, -4)
 script = ExtResource("9_scrap")
 amount = 15
-
-[node name="Hazards" type="Node3D" parent="."]
-
-[node name="Knife" parent="Hazards" instance=ExtResource("11_knife")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.1, 0, -1)
-
-[node name="HotPlate" parent="Hazards" instance=ExtResource("11_hot_plate")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.4, 0, -2.2)
-
-[node name="Slicer" parent="Hazards" instance=ExtResource("11_slicer")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.3, 0, 6.5)
 
 [node name="Light" type="Node3D" parent="." unique_id=1044789073]
 
