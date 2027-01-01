@@ -1,0 +1,306 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/grey_block.gd" id="1_58u3k"]
+[ext_resource type="Script" path="res://scripts/socket.gd" id="2_ibrlr"]
+[ext_resource type="Script" path="res://scripts/prop.gd" id="3_mwmjw"]
+[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="4_cwf2y"]
+[ext_resource type="Script" path="res://scripts/player.gd" id="5_vpxcu"]
+[ext_resource type="Script" path="res://scripts/reticle.gd" id="6_k1jr4"]
+[ext_resource type="Script" path="res://scripts/hud.gd" id="7_umms5"]
+
+[sub_resource type="Environment" id="Environment_ktc20"]
+background_mode = 1
+background_color = Color(0.02, 0.03, 0.045, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.42, 0.55, 0.68, 1)
+ambient_light_energy = 0.38
+tonemap_mode = 2
+glow_enabled = true
+glow_intensity = 0.6
+glow_bloom = 0.05
+fog_enabled = true
+fog_light_color = Color(0.08, 0.12, 0.16, 1)
+fog_density = 0.012
+
+[node name="Kitchen" type="Node3D" unique_id=1070332548]
+
+[node name="Room" type="Node3D" parent="." unique_id=1673421812]
+
+[node name="Floor" type="StaticBody3D" parent="Room" unique_id=1193238170]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, -0.5, 2)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(60, 1, 40)
+color = Color(0.25, 0.27, 0.28, 1)
+
+[node name="BackWall" type="StaticBody3D" parent="Room" unique_id=1642217297]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 15, -10.5)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(60, 32, 1)
+color = Color(0.34, 0.38, 0.4, 1)
+
+[node name="LeftWall" type="StaticBody3D" parent="Room" unique_id=1401274745]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16.5, 15, 2)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(1, 32, 40)
+color = Color(0.34, 0.38, 0.4, 1)
+
+[node name="RightWall" type="StaticBody3D" parent="Room" unique_id=673582147]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28.5, 15, 2)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(1, 32, 40)
+color = Color(0.34, 0.38, 0.4, 1)
+
+[node name="FrontWall" type="StaticBody3D" parent="Room" unique_id=473737248]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 15, 18.5)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(60, 32, 1)
+color = Color(0.34, 0.38, 0.4, 1)
+
+[node name="Counter" type="Node3D" parent="." unique_id=1984003065]
+
+[node name="CounterBody" type="StaticBody3D" parent="Counter" unique_id=965891224]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5, 4.3, -7)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(22, 8.6, 6)
+color = Color(0.36, 0.3, 0.25, 1)
+
+[node name="CounterTop" type="StaticBody3D" parent="Counter" unique_id=1001456472]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5, 8.8, -7)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(22, 0.4, 6)
+color = Color(0.55, 0.55, 0.52, 1)
+
+[node name="OpenDrawerLow" type="StaticBody3D" parent="Counter" unique_id=964789297]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8, 2.85, -2.8)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(4.4, 1.5, 2.4)
+color = Color(0.4368, 0.384, 0.34, 1)
+
+[node name="OpenDrawerHigh" type="StaticBody3D" parent="Counter" unique_id=1816106348]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 5.65, -3)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(4.4, 1.5, 2)
+color = Color(0.4368, 0.384, 0.34, 1)
+
+[node name="DrawerHandle1" type="StaticBody3D" parent="Counter" unique_id=1349851267]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8, 7.6, -3.75)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(2, 0.18, 0.18)
+color = Color(0.6, 0.62, 0.64, 1)
+hook = 1
+
+[node name="DrawerHandle2" type="StaticBody3D" parent="Counter" unique_id=1677773086]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13, 5.2, -3.75)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(2, 0.18, 0.18)
+color = Color(0.6, 0.62, 0.64, 1)
+hook = 1
+
+[node name="DrawerHandle3" type="StaticBody3D" parent="Counter" unique_id=30148510]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 7.6, -3.75)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(2, 0.18, 0.18)
+color = Color(0.6, 0.62, 0.64, 1)
+hook = 1
+
+[node name="Cabinets" type="StaticBody3D" parent="Counter" unique_id=274810344]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, 19, -8.25)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(14, 8, 3.5)
+color = Color(0.36, 0.3, 0.25, 1)
+
+[node name="CabinetHandle1" type="StaticBody3D" parent="Counter" unique_id=1879213503]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13, 16.4, -6.25)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(0.18, 1.8, 0.18)
+color = Color(0.6, 0.62, 0.64, 1)
+hook = 1
+
+[node name="CabinetHandle2" type="StaticBody3D" parent="Counter" unique_id=54242359]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, 16.4, -6.25)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(0.18, 1.8, 0.18)
+color = Color(0.6, 0.62, 0.64, 1)
+hook = 1
+
+[node name="CabinetHandle3" type="StaticBody3D" parent="Counter" unique_id=552922396]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5, 16.4, -6.25)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(0.18, 1.8, 0.18)
+color = Color(0.6, 0.62, 0.64, 1)
+hook = 1
+
+[node name="CuttingBoard" type="StaticBody3D" parent="Counter" unique_id=2004821652]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 9.15, -6.2)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(4, 0.3, 2.8)
+color = Color(0.52, 0.47500002, 0.4375, 1)
+
+[node name="Toaster" type="StaticBody3D" parent="Counter" unique_id=185282017]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, 10.1, -8.4)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(3, 2.2, 1.8)
+color = Color(0.8, 0.82, 0.85, 1)
+hook = 2
+surface = &"chrome"
+
+[node name="KnifeBlock" type="StaticBody3D" parent="Counter" unique_id=1111366116]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1, 10.4, -8.6)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(1.4, 2.8, 1.8)
+color = Color(0.28800002, 0.24000001, 0.2, 1)
+
+[node name="Books" type="StaticBody3D" parent="Counter" unique_id=1527705898]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 9.55, -8.7)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(2.6, 1.1, 1.9)
+color = Color(0.4, 0.22, 0.2, 1)
+
+[node name="Gap" type="Node3D" parent="." unique_id=439902791]
+
+[node name="SwingRail" type="StaticBody3D" parent="Gap" unique_id=765083602]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.5, 15, -6.3)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(0.22, 0.22, 7)
+color = Color(0.6, 0.62, 0.64, 1)
+hook = 1
+
+[node name="RailPost1" type="StaticBody3D" parent="Gap" unique_id=1564323192]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.5, 23, -9.5)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(0.16, 15.9, 0.16)
+color = Color(0.6, 0.62, 0.64, 1)
+hook = 1
+
+[node name="RailPost2" type="StaticBody3D" parent="Gap" unique_id=34226690]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.5, 23, -3.1)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(0.16, 15.9, 0.16)
+color = Color(0.6, 0.62, 0.64, 1)
+hook = 1
+
+[node name="Island" type="StaticBody3D" parent="Gap" unique_id=359760441]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 19.5, 4, -6)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(9, 8, 8)
+color = Color(0.30600002, 0.25500003, 0.2125, 1)
+
+[node name="IslandTop" type="StaticBody3D" parent="Gap" unique_id=1503417236]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 19.5, 8.15, -6)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(9, 0.3, 8)
+color = Color(0.55, 0.55, 0.52, 1)
+
+[node name="SocketPost" type="StaticBody3D" parent="Gap" unique_id=2049564409]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 9.8, -8.5)
+collision_mask = 0
+script = ExtResource("1_58u3k")
+size = Vector3(2, 3, 1)
+color = Color(0.34, 0.38, 0.4, 1)
+
+[node name="Sockets" type="Node3D" parent="." unique_id=558761750]
+
+[node name="StartSocket" type="Node3D" parent="Sockets" unique_id=2131103584]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -15.96, 0.75, 1.5)
+script = ExtResource("2_ibrlr")
+
+[node name="CounterSocket" type="Node3D" parent="Sockets" unique_id=502228521]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 9.75, -9.96)
+script = ExtResource("2_ibrlr")
+
+[node name="IslandSocket" type="Node3D" parent="Sockets" unique_id=766874697]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 9.05, -7.96)
+script = ExtResource("2_ibrlr")
+
+[node name="Props" type="Node3D" parent="." unique_id=1006611870]
+
+[node name="SugarCube1" type="RigidBody3D" parent="Props" unique_id=945121235]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11, 0.26, 3)
+collision_layer = 2
+collision_mask = 7
+script = ExtResource("3_mwmjw")
+color = Color(0.9, 0.9, 0.86, 1)
+
+[node name="SugarCube2" type="RigidBody3D" parent="Props" unique_id=1969172181]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.2, 0.26, 3.6)
+collision_layer = 2
+collision_mask = 7
+script = ExtResource("3_mwmjw")
+color = Color(0.9, 0.9, 0.86, 1)
+
+[node name="TinCan" type="RigidBody3D" parent="Props" unique_id=486378268]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, 0.61, 6)
+collision_layer = 2
+collision_mask = 7
+mass = 3.0
+script = ExtResource("3_mwmjw")
+size = Vector3(0.9, 1.2, 0.9)
+color = Color(0.5, 0.2, 0.16, 1)
+
+[node name="HeavyTin" type="RigidBody3D" parent="Props" unique_id=1882618773]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 1.11, 6.5)
+collision_layer = 2
+collision_mask = 7
+mass = 40.0
+script = ExtResource("3_mwmjw")
+size = Vector3(1.8, 2.2, 1.8)
+color = Color(0.25, 0.35, 0.33, 1)
+
+[node name="SugarCube3" type="RigidBody3D" parent="Props" unique_id=694166151]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9.27, -6)
+collision_layer = 2
+collision_mask = 7
+script = ExtResource("3_mwmjw")
+color = Color(0.9, 0.9, 0.86, 1)
+
+[node name="Light" type="Node3D" parent="." unique_id=9750985]
+
+[node name="World" type="WorldEnvironment" parent="Light" unique_id=1311273314]
+environment = SubResource("Environment_ktc20")
+
+[node name="Moonlight" type="DirectionalLight3D" parent="Light" unique_id=790762178]
+transform = Transform3D(0.7880108, -0.48514786, 0.37903908, 0, 0.6156615, 0.7880107, -0.6156615, -0.62096095, 0.4851479, 0, 0, 0)
+light_color = Color(0.6, 0.75, 0.95, 1)
+light_energy = 0.55
+shadow_enabled = true
+
+[node name="Player" type="CharacterBody3D" parent="." unique_id=788232138 node_paths=PackedStringArray("start_socket") instance=ExtResource("4_cwf2y")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15, 0, 1.5)
+collision_layer = 4
+collision_mask = 3
+script = ExtResource("5_vpxcu")
+start_socket = NodePath("../Sockets/StartSocket")
+
+[node name="Reticle" type="Node3D" parent="." unique_id=354588193 node_paths=PackedStringArray("player")]
+script = ExtResource("6_k1jr4")
+player = NodePath("../Player")
+
+[node name="Hud" type="CanvasLayer" parent="." unique_id=501740575 node_paths=PackedStringArray("player", "reticle")]
+script = ExtResource("7_umms5")
+player = NodePath("../Player")
+reticle = NodePath("../Reticle")
