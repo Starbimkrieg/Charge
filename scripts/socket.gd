@@ -19,19 +19,23 @@ var _surge := 0.0
 
 func _ready() -> void:
 	add_to_group("sockets")
-	_add_box(Vector3(0.9, 1.1, 0.06), Vector3.ZERO, Color(0.75, 0.72, 0.65), 0.0)
+	_add_box(Vector3(0.9, 1.1, 0.06), Vector3.ZERO, Color(0.42, 0.4, 0.36), 0.0)
 	for x in [-0.15, 0.15]:
 		_add_box(Vector3(0.09, 0.3, 0.02), Vector3(x, 0, 0.035), _contacts, _contact_glow)
 	_light = OmniLight3D.new()
 	_light.light_color = WARM
-	_light.omni_range = 6.0
-	_light.position = Vector3(0, 0, 0.7)
+	# The brightest thing in a dark room, so it can be found from far away.
+	_light.omni_range = 13.0
+	_light.omni_attenuation = 1.2
+	_light.shadow_enabled = true
+	_light.position = Vector3(0, 0, 1.1)
 	add_child(_light)
 
 
 func _process(delta: float) -> void:
 	_surge = move_toward(_surge, 0.0, delta * 5.0)
-	_light.light_energy = 1.6 + _surge * 3.0
+	# A slow hum, so it looks alive next to everything that is not.
+	_light.light_energy = 2.6 + sin(Time.get_ticks_msec() * 0.0018) * 0.25 + _surge * 3.0
 
 
 func surge() -> void:
