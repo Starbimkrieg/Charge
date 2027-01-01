@@ -2,7 +2,8 @@
 
 Working title. A grimdark 3D metroidvania about a very small robot and its charger tail.
 
-This is the first prototype: movement, the camera, the tail and body damage, in a greybox kitchen.
+This is the first prototype: movement, the camera, the tail, body damage,
+scrap, repair and saving, in a greybox kitchen.
 
 ## Play it
 
@@ -22,25 +23,36 @@ steps, metal handles and rails can be hooked, and the gap has to be swung across
 | Left click | Throw, or slam the plug into a nearby socket |
 | Left click (hold) while hooked | Pull |
 | Q (hold) while hooked | Let out cable |
-| Tab | Body status. Hover over a part for details. The game keeps running |
-| R / H / Esc | Restart / hide help / free the mouse |
+| Tab | Body status. Hover over a part for details, hold left click to repair it. The game keeps running |
+| R | Back to your last save. Hold to erase it and start over |
+| H / Esc | Hide help / free the mouse |
 
 Gamepads work too: sticks, A to jump, X for the plug, triggers to aim and throw or pull,
-left shoulder to let out cable, Y for body status and the D-pad to pick a part.
+left shoulder to let out cable, Y for body status, the D-pad to pick a part and right trigger to repair it.
 
-There is no repair yet, so press R for a fresh robot.
+## Scrap, repair and saving
+
+- Walk over scrap to pick it up. Piles fill up again after five minutes.
+- Repair parts on the Tab screen while standing still. One scrap repairs 4%. A part at 0% can
+  only be repaired while plugged in.
+- The game saves while you are plugged in, and when your battery runs out. Quitting anywhere
+  else takes you back to your last socket, as it was when you left it.
+- Running out of charge drops all your scrap where you fell. Go back for it.
 
 ## Where things are
 
 | File | What it does |
 | --- | --- |
 | `scripts/player_state.gd` | Battery, tail numbers and what damage does. **Tune cable length, winch and throw here** |
+| `scripts/scrap_pile.gd` | Scrap to pick up. Set `amount` and `refill_time` on each pile in the level |
+| `scripts/progress.gd` | What gets saved, when, and how it is put back |
+| `scripts/save_game.gd` | The save file. In Godot: **Project > Open User Data Folder** |
 | `scripts/body_part.gd` | One damageable part: health, weaknesses, recent hits |
 | `scripts/tail.gd` | The tail: throwing, catching, pulling, letting go |
 | `scripts/cable_path.gd` | Keeps the cable solid: which corners and bars it is bent around |
 | `scripts/cable.gd` | How the cable looks. Has no effect on gameplay |
 | `scripts/player.gd` | Movement, falling, landing, climbing ledges, sockets. Fall damage numbers are at the top |
-| `scripts/status_screen.gd` | The Tab screen. The picture itself is `robot_diagram.gd` |
+| `scripts/status_screen.gd` | The Tab screen and repairing. The picture itself is `robot_diagram.gd` |
 | `scripts/camera_rig.gd` | Third-person camera |
 | `scripts/grey_block.gd` | Resizable building block, with its surface and whether it can be hooked |
 | `scenes/kitchen.tscn` | The level |

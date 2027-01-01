@@ -56,19 +56,25 @@ var _head_from := Vector3.ZERO
 
 
 func _ready() -> void:
+	add_to_group("player")
 	stats = stats.duplicate() if stats else PlayerState.new()
+	stats.begin()
 	stats.depleted.connect(_fall_asleep)
 	tail.player = self
 	tail.stats = stats
 	camera.player = self
 	robot.player = self
 	floor_snap_length = 0.15
-	socket = start_socket
-	if socket:
-		facing = -socket.global_basis.z
-		global_position = socket.stand_point(up)
-		camera.face(facing.rotated(up, 0.7))
+	if start_socket:
+		start_at(start_socket)
 		_plug_in.call_deferred()
+
+
+func start_at(where: Socket) -> void:
+	socket = where
+	facing = -socket.global_basis.z
+	global_position = socket.stand_point(up)
+	camera.face(facing.rotated(up, 0.7))
 
 
 # --- Points on the body ------------------------------------------------------
@@ -386,6 +392,21 @@ func _mantle(dt: float) -> void:
 			tail.release()
 
 
+# --- Repair ------------------------------------------------------------------
+
+## Why a part cannot be repaired right now, or nothing if it can.
+func repair_problem(id: StringName) -> String:
+	if stats.repair_cost(id) == 0:
+		return "Nothing to repair"
+	if stats.parts[id].health <= 0.0 and not is_charging():
+		return "Broken. Plug into a socket to repair it"
+	if stats.scrap == 0:
+		return "No scrap"
+	if mode != Mode.NORMAL or not is_on_floor() or velocity.length() > 0.5:
+		return "Stand still to repair"
+	return ""
+
+
 # --- Sockets and sleep -------------------------------------------------------
 
 func nearby_socket() -> Socket:
@@ -460,7 +481,6 @@ func wake_at_socket() -> void:
 	velocity = Vector3.ZERO
 	global_position = socket.stand_point(up)
 	facing = -socket.global_basis.z
-	stats.battery = 5.0
 	stats.patch_up_after_sleep()
 	braced = true
 	_airborne = false

@@ -4,9 +4,18 @@ extends Resource
 
 signal depleted
 signal part_hurt(part: BodyPart, amount: float)
+## Carries the new total.
+signal scrap_changed(amount: int)
+signal upgrade_unlocked(id: StringName)
 
 ## Broken legs and tail are patched up to this much when the robot wakes at a socket.
 const WAKE_MINIMUM := 30.0
+const WAKE_BATTERY := 5.0
+## Health that one piece of scrap repairs. Guess, needs playtesting: a ruined part costs 25.
+const SCRAP_HEALTH := 4.0
+## Numbers that upgrades may raise. Only the increase is saved, so retuning them here still
+## reaches old saves.
+const GROWABLE: Array[StringName] = [&"max_battery", &"cable_length", &"retract_range"]
 
 @export var max_battery := 100.0
 @export var battery := 100.0
@@ -25,6 +34,10 @@ const WAKE_MINIMUM := 30.0
 @export var winch_drain := 2.5
 @export var throw_speed := 18.0
 
+var scrap := 0
+## Ids of unlocked upgrades.
+@export var upgrades: Array[StringName] = []
+
 var parts := {
 	&"optics": BodyPart.new(&"optics", "Optics", "Eyes and visor.", "Impacts, sparks", {&"impact": 1.0, &"shock": 1.0}),
 	&"hull": BodyPart.new(&"hull", "Hull", "The outer shell. Everything inside relies on it.", "Falls, molten metal, heat", {&"impact": 1.0, &"heat": 1.0}),
@@ -33,6 +46,14 @@ var parts := {
 	&"legs": BodyPart.new(&"legs", "Legs", "They take the hit when the robot can brace.", "Falls, crushing", {&"impact": 1.0}),
 	&"tail": BodyPart.new(&"tail", "Charger tail", "Cable, winch and plug. The lifeline.", "Cutting, fraying, heat, water", {&"cut": 1.0, &"heat": 1.0, &"water": 1.0}),
 }
+
+var _starting := {}
+
+
+## Call once, before anything is upgraded or loaded.
+func begin() -> void:
+	for stat in GROWABLE:
+		_starting[stat] = get(stat)
 
 
 func spend(amount: float) -> void:
@@ -67,8 +88,82 @@ func hurt(id: StringName, amount: float, kind: StringName, what: String) -> floa
 
 
 func patch_up_after_sleep() -> void:
+	battery = WAKE_BATTERY
 	for id in [&"legs", &"tail"]:
 		parts[id].health = maxf(parts[id].health, WAKE_MINIMUM)
+
+
+# --- Scrap and repair --------------------------------------------------------
+
+func add_scrap(amount: int) -> void:
+	scrap += amount
+	scrap_changed.emit(scrap)
+
+
+## False, and nothing is taken, when there is not enough.
+func spend_scrap(amount: int) -> bool:
+	if amount > scrap:
+		return false
+	scrap -= amount
+	scrap_changed.emit(scrap)
+	return true
+
+
+## Scrap needed to make a part as good as new.
+func repair_cost(id: StringName) -> int:
+	return ceili((100.0 - parts[id].health) / SCRAP_HEALTH)
+
+
+## Uses one piece of scrap on a part. False when there is none, or nothing to repair.
+func repair(id: StringName) -> bool:
+	if repair_cost(id) == 0 or not spend_scrap(1):
+		return false
+	parts[id].health = minf(parts[id].health + SCRAP_HEALTH, 100.0)
+	return true
+
+
+# --- Upgrades ----------------------------------------------------------------
+# The magnetic feet branch has the full version of this. Keep that one when merging.
+
+func has_upgrade(id: StringName) -> bool:
+	return id in upgrades
+
+
+func unlock(id: StringName) -> void:
+	if not has_upgrade(id):
+		upgrades.append(id)
+		upgrade_unlocked.emit(id)
+
+
+# --- Saving ------------------------------------------------------------------
+
+func save_state() -> Dictionary:
+	var body := {}
+	for id: StringName in parts:
+		body[id] = {"health": parts[id].health, "history": parts[id].history.duplicate(true)}
+	var grown := {}
+	for stat in GROWABLE:
+		grown[stat] = get(stat) - _starting[stat]
+	return {"battery": battery, "scrap": scrap, "upgrades": upgrades.duplicate(), "parts": body, "grown": grown}
+
+
+## Sets everything quietly: no signals, because nothing new happened.
+func load_state(state: Dictionary) -> void:
+	for stat in GROWABLE:
+		set(stat, _starting[stat] + state.grown.get(stat, 0.0))
+	battery = clampf(state.battery, 0.0, max_battery)
+	scrap = maxi(int(state.scrap), 0)
+	upgrades.clear()
+	for id: String in state.upgrades:
+		upgrades.append(StringName(id))
+	for id: String in state.parts:
+		if parts.has(StringName(id)):
+			var part: BodyPart = parts[StringName(id)]
+			part.health = clampf(state.parts[id].health, 0.0, 100.0)
+			part.history.assign(state.parts[id].history)
+	if battery <= 0.0:
+		# The game was closed after running out of charge, before waking up.
+		patch_up_after_sleep()
 
 
 # --- What damage does --------------------------------------------------------
