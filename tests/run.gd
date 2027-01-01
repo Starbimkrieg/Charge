@@ -686,6 +686,149 @@ func test_climb_to_the_counter_with_real_controls() -> void:
 	await hook_and_climb(Vector3(-2.5, 8.9, -4.0), 9.0)
 
 
+# --- Magnetic feet -----------------------------------------------------------
+
+## Turns the camera so that "forward" goes this way, whatever the robot is standing on.
+func steer(direction: Vector3) -> void:
+	var local := p.camera._frame.inverse() * direction
+	p.camera.yaw = atan2(-local.x, -local.z)
+
+
+## Holds forward and steers until `done`, or gives up.
+func walk(direction: Vector3, done: Callable, limit := 6.0) -> bool:
+	Input.action_press("move_forward")
+	var ok: bool = await until(func():
+		steer(direction)
+		return done.call(), limit)
+	Input.action_release("move_forward")
+	return ok
+
+
+func on_the_fridge() -> void:
+	p.stats.unlock(&"magnetic_feet")
+	await place(Vector3(-8, 0.05, 13), Vector3.LEFT)
+	Input.action_press("move_forward")
+	await until(func(): return p.gripping, 2.0)
+	Input.action_release("move_forward")
+
+
+func test_magnet_pickup_and_fridge_climb() -> void:
+	check(not p.stats.has_upgrade(&"magnetic_feet"), "starts without magnetic feet")
+	await place(Vector3(1, 9.05, -5.5), Vector3.RIGHT)
+	await walk(Vector3.RIGHT, func(): return p.stats.has_upgrade(&"magnetic_feet"), 1.5)
+	check(p.stats.has_upgrade(&"magnetic_feet"), "walking into the pickup on the counter fits them")
+	await steps(5)
+	check(not level.has_node("Upgrades/MagneticFeet"), "and the pickup is gone")
+	check("chrome" in level.get_node("Hud")._news.text, "and the screen says how to use them")
+
+	# One held button from the floor, with the camera left alone: forward turns into up.
+	await place(Vector3(-8, 0.05, 13), Vector3.LEFT)
+	Input.action_press("move_forward")
+	check(await until(func(): return p.gripping, 2.0), "walking into the chrome strip grips it")
+	check(await until(func(): return p.global_position.y > 8.0, 4.0), "forward keeps going up (y = %.1f)" % p.global_position.y)
+	Input.action_release("move_forward")
+	check(p.up.is_equal_approx(Vector3.RIGHT) and p.is_on_floor(), "standing on the front of the fridge")
+	check(p.camera.lens.global_basis.y.dot(Vector3.RIGHT) > 0.5, "camera rolled with it")
+	check(await walk(Vector3.BACK, func(): return p.global_position.z > 15.5), "walks sideways along the chrome")
+	check(await walk(Vector3.UP, func(): return not p.gripping), "and up over the top edge")
+	await seconds(0.5)
+	check(p.up == Vector3.UP and p.is_on_floor() and p.global_position.y > 17.9, "stands upright on top of the fridge %s" % p.global_position)
+	check(await walk(Vector3(-1, 0, -0.35), func(): return p.nearby_socket() != null), "and reaches the socket up there")
+	for id in p.stats.parts:
+		check(p.stats.parts[id].health == 100.0, "%s unhurt" % id)
+
+
+func test_magnet_needs_the_upgrade_and_chrome() -> void:
+	await place(Vector3(-8, 0.05, 13), Vector3.LEFT)
+	Input.action_press("move_forward")
+	await seconds(1.0)
+	check(not p.gripping and p.global_position.y < 0.2, "no grip without the upgrade")
+	p.stats.unlock(&"magnetic_feet")
+	await place(Vector3(-8, 0.05, 11.2), Vector3.LEFT)
+	Input.action_press("move_forward")
+	await seconds(1.0)
+	Input.action_release("move_forward")
+	check(not p.gripping and p.global_position.y < 0.2, "no grip on the dull door beside the strip")
+	await on_the_fridge()
+	await walk(Vector3.UP, func(): return not p.gripping)
+	check(not p.gripping and p.global_position.y > 9.0 and p.global_position.y < 10.5, "the rusted plate lets go (y = %.1f)" % p.global_position.y)
+	await steps(5)
+	await until(func(): return p.is_on_floor(), 3.0)
+	check(p.up == Vector3.UP and p.last_landing.height > 7.0 and p.last_landing.severity > 0.0, "and the fall hurts (%.0f)" % p.last_landing.severity)
+
+
+func test_magnet_let_go_and_walk_down() -> void:
+	await on_the_fridge()
+	await walk(Vector3.UP, func(): return p.global_position.y > 3.0)
+	await tap("jump")
+	check(not p.gripping and p.up == Vector3.UP and p.velocity.x > 2.0, "Space hops off the wall")
+	await until(func(): return p.is_on_floor(), 2.0)
+	check(p.global_position.y < 0.1, "and lands on the floor")
+	await on_the_fridge()
+	await walk(Vector3.UP, func(): return p.global_position.y > 3.0)
+	check(await walk(Vector3.DOWN, func(): return not p.gripping), "walking down steps back onto the floor")
+	await steps(20)
+	check(p.up == Vector3.UP and p.is_on_floor() and p.global_position.y < 0.1, "standing upright")
+
+
+func test_magnet_uses_charge_and_drops_when_empty() -> void:
+	await on_the_fridge()
+	p.stats.battery = 50.0
+	await seconds(2.0)
+	var spent := 50.0 - p.stats.battery
+	check(p.gripping and p.global_position.distance_to(Vector3(-9.9, p.global_position.y, 13)) < 0.3, "holds still on the wall")
+	check(spent > 4.0 and spent < 6.5, "holding on costs charge (%.1f in 2 s)" % spent)
+	await walk(Vector3.UP, func(): return p.global_position.y > 7.0)
+	p.stats.battery = 0.02
+	await steps(5)
+	check(p.mode == Player.Mode.ASLEEP and not p.gripping and p.up == Vector3.UP, "an empty battery lets go")
+	await until(func(): return p.is_on_floor(), 2.0)
+	await steps(5)
+	check(p.last_landing.severity > 20.0 and not p.last_landing.braced, "and the fall does unbraced damage (%.0f)" % p.last_landing.severity)
+	await seconds(3.0)
+	check(p.is_charging() and p.up == Vector3.UP and p.stats.has_upgrade(&"magnetic_feet"), "wakes at the socket, magnets still fitted")
+
+
+func test_magnet_walks_on_ceilings() -> void:
+	# A chrome wall with a chrome ceiling, out on the open floor.
+	for part in [[Vector3(2, 2.5, 10), Vector3(0.4, 5, 4)], [Vector3(4.2, 5.2, 10), Vector3(4.8, 0.4, 4)]]:
+		var block := GreyBlock.new()
+		block.position = part[0]
+		block.size = part[1]
+		block.surface = &"chrome"
+		level.add_child(block)
+	p.stats.unlock(&"magnetic_feet")
+	await place(Vector3(4, 0.05, 10), Vector3.LEFT)
+	await walk(Vector3.LEFT, func(): return p.gripping, 2.0)
+	check(await walk(Vector3.UP, func(): return p.up.y < -0.9), "walks from the wall onto the ceiling")
+	check(await walk(Vector3.RIGHT, func(): return p.global_position.x > 5.0), "and along it, upside down")
+	check(p.gripping and p.is_on_floor(), "still holding on")
+	await walk(Vector3.RIGHT, func(): return p.up.x > 0.9 or not p.gripping)
+	check(p.gripping and p.up.x > 0.9, "and around the outside edge")
+
+
+func test_magnet_cable_stays_solid() -> void:
+	# Throw from the fridge front, then walk over its top edge with the cable out.
+	await on_the_fridge()
+	await walk(Vector3.UP, func(): return p.global_position.y > 8.5)
+	await walk(Vector3.BACK, func(): return p.global_position.z > 15.5)
+	await walk(Vector3.UP, func(): return p.global_position.y > 16.0)
+	t.lift()
+	await steps(3)
+	check(t.head_pos.x > p.global_position.x + 1.0, "holds the plug out from the wall")
+	t.throw_at(p.hand_point() + Vector3(3, -2, 0))
+	await until(func(): return t.state != Tail.State.FLYING, 2.0)
+	var clips := [0]
+	await walk(Vector3.UP, func():
+		clips[0] += path_clips()
+		return not p.gripping)
+	check(not p.gripping and p.up == Vector3.UP, "reaches the top with the cable out")
+	await walk(Vector3.LEFT, func():
+		clips[0] += path_clips()
+		return p.global_position.x < -13.0, 2.0)
+	check(clips[0] == 0, "cable never passes through the edge (%d bad ticks)" % clips[0])
+
+
 # --- Vending robot -----------------------------------------------------------
 
 func press_key(code: Key) -> void:

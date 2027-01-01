@@ -51,11 +51,20 @@ func _rebuild() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.roughness = 0.9
-	if surface == &"chrome":
-		mat.metallic = 1.0
-		mat.roughness = 0.12
 	if glow > 0.0:
 		mat.emission_enabled = true
 		mat.emission = color
 		mat.emission_energy_multiplier = glow
-	_mesh.material_override = mat
+	_mesh.material_override = chrome_material(color) if is_magnetic() else mat
+
+
+## Whether magnetic feet can grip it. Only chrome: rust and dull metal give no grip.
+func is_magnetic() -> bool:
+	return surface == &"chrome"
+
+
+static func chrome_material(tint: Color) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://scripts/chrome.gdshader")
+	mat.set_shader_parameter("tint", tint)
+	return mat

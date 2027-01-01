@@ -19,12 +19,14 @@ R  restart        H  hide this        Esc  free the mouse"""
 var _bar := ProgressBar.new()
 var _prompt := Label.new()
 var _info := Label.new()
+var _news := Label.new()
 var _help := Label.new()
 var _fade := ColorRect.new()
 var _optics := ColorRect.new()
 var _dot := ColorRect.new()
 var _fill := StyleBoxFlat.new()
 var _info_time := 0.0
+var _news_time := 0.0
 
 
 func _ready() -> void:
@@ -58,10 +60,12 @@ func _ready() -> void:
 
 	_style(_prompt, 20, Control.PRESET_CENTER_BOTTOM, Vector2(0, -90))
 	_style(_info, 16, Control.PRESET_CENTER_BOTTOM, Vector2(0, -50))
+	_style(_news, 18, Control.PRESET_CENTER_BOTTOM, Vector2(0, -130))
 	_style(_help, 15, Control.PRESET_BOTTOM_LEFT, Vector2(28, -24))
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_help.text = HELP
 	player.landed.connect(_on_landed)
+	player.stats.upgrade_unlocked.connect(_on_upgrade)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -102,6 +106,8 @@ func _process(delta: float) -> void:
 	(_optics.material as ShaderMaterial).set_shader_parameter("damage", blur)
 	_info_time -= delta
 	_info.visible = _info_time > 0.0
+	_news_time -= delta
+	_news.visible = _news_time > 0.0
 	_fade.color.a = move_toward(_fade.color.a, 1.0 if player.mode == Player.Mode.ASLEEP else 0.0, delta * 0.5)
 
 
@@ -124,9 +130,16 @@ func _prompt_text() -> String:
 		Tail.State.PLUGGED:
 			return player.socket.plugged_prompt()
 		Tail.State.LOOSE:
+			if player.gripping:
+				return "Magnets on.  Space to let go"
 			return "E to pick it up" if tail.can_pick_up() else "Missed: %s.  E to reel in" % tail.last_result \
 					if tail.last_result not in ["", "catches"] else ""
-	return ""
+	return "Magnets on.  Space to let go" if player.gripping else ""
+
+
+func _on_upgrade(id: StringName) -> void:
+	_news_time = 9.0
+	_news.text = "%s fitted\n%s" % [Upgrade.all[id].title, Upgrade.all[id].how_to]
 
 
 func _interact_text() -> String:
