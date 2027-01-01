@@ -839,6 +839,148 @@ func test_quitting_asleep_at_the_vendor_resumes_at_a_socket() -> void:
 	check((level.get_node("Gap/VendingRobot") as VendingRobot).port.received > 5.0, "and the robot keeps the charge it was given")
 
 
+# --- Floor polisher ----------------------------------------------------------
+
+func polisher() -> FloorPolisher:
+	return level.get_node("PolisherDen/Polisher")
+
+
+## Puts the polisher somewhere on its rounds, facing a place.
+func put_polisher(at: Vector3, toward: Vector3) -> FloorPolisher:
+	var f := polisher()
+	f.global_position = at
+	f._look_along(toward - at)
+	f._round = 2
+	f.speed = 0.0
+	f.suspicion = 0.0
+	f._mercy = 0.0
+	f._enter(FloorPolisher.State.PATROL)
+	return f
+
+
+func test_polisher_does_its_rounds() -> void:
+	var f := polisher()
+	check(f.state == FloorPolisher.State.DOCKED, "starts at its dock")
+	var legs := {}
+	var back := await until(func():
+		legs[f._round] = true
+		return legs.size() == f.rounds.size() and f.state == FloorPolisher.State.DOCKED, 60.0)
+	check(back, "visits every stop and docks again %s" % [legs.keys()])
+	check(f.global_position.distance_to(f.rounds[0].global_position) < 0.8, "right in front of the dock")
+	check(f.global_basis.z.x > 0.9, "facing out")
+	check(p.stats.health(&"legs") == 1.0, "and leaves a robot elsewhere alone")
+
+
+func test_polisher_sees_chases_and_hits() -> void:
+	var f := put_polisher(Vector3(17, 0, 15.5), Vector3(17, 0, 5))
+	await place(Vector3(17, 0.05, 6))
+	t.lift()
+	check(await until(func(): return f.is_hostile(), 2.5), "notices a robot in its light")
+	check(await until(func(): return p.mode == Player.Mode.TUMBLING, 6.0), "and knocks it over")
+	check(p.stats.health(&"legs") < 1.0 and p.stats.health(&"hull") < 1.0, "which hurts legs and hull")
+	check("floor polisher" in p.stats.parts[&"legs"].history[0].what, "history says: %s" % p.stats.parts[&"legs"].history[0].what)
+	check(t.state != Tail.State.CARRIED, "the plug is knocked away")
+	var legs := p.stats.health(&"legs")
+	await until(func(): return p.mode == Player.Mode.NORMAL, 4.0)
+	await seconds(1.0)
+	check(p.stats.health(&"legs") == legs, "then it leaves time to get away")
+
+
+func test_polisher_cannot_see_through_things() -> void:
+	# The crate stands between them.
+	var f := put_polisher(Vector3(23, 0, 9.0), Vector3(21.5, 0, 0))
+	await place(Vector3(21.5, 0.05, 2.5))
+	check(not f.can_see(p), "a crate hides the robot")
+	p.global_position.x = 27.0
+	await steps(2)
+	f._look_along(p.global_position - f.global_position)
+	check(f.can_see(p), "stepping out does not")
+	f._look_along(f.global_position - p.global_position)
+	check(not f.can_see(p), "behind its back it sees nothing")
+
+
+func test_polisher_loses_a_robot_in_the_box() -> void:
+	var f := put_polisher(Vector3(25, 0, 9), Vector3(25, 0, 20))
+	await place(Vector3(21.6, 0.05, 11.6))
+	f._goal = p.global_position
+	f._notice()
+	check(await until(func(): return not f.is_hostile() and f.state != FloorPolisher.State.STUNNED, 9.0), "gives up the chase")
+	check(await until(func(): return f.state == FloorPolisher.State.DOCKED, 30.0), "and goes back to its dock")
+	check(p.stats.health(&"legs") == 1.0, "the box keeps it safe")
+
+
+func test_polisher_stuns_itself() -> void:
+	# It rushes at the robot, which steps aside, and hits the crate behind.
+	var f := put_polisher(Vector3(15.6, 0, 5.5), Vector3(22, 0, 5.5))
+	await place(Vector3(19.1, 0.05, 5.5))
+	f._notice()
+	f._rush_wait = 0.0
+	check(await until(func(): return f.state == FloorPolisher.State.WINDUP, 1.0), "revs up first")
+	await seconds(0.5)
+	p.camera.face(Vector3.FORWARD)
+	Input.action_press("move_forward")
+	var hit := await until(func(): return f.state == FloorPolisher.State.STUNNED, 2.0)
+	check(hit, "then crashes into the crate")
+	check(p.mode == Player.Mode.NORMAL and p.stats.health(&"legs") == 1.0, "stepping aside is enough")
+	Input.action_release("move_forward")
+	await seconds(f.stun_time - 0.5)
+	check(f.state == FloorPolisher.State.STUNNED, "and it is out for a while")
+
+
+func test_polisher_can_be_outrun() -> void:
+	var f := put_polisher(Vector3(22, 0, 1.8), Vector3(10, 0, 1.8))
+	await place(Vector3(17.5, 0.05, 1.5), Vector3.LEFT)
+	f._notice()
+	Input.action_press("move_forward")
+	await seconds(4.0)
+	Input.action_release("move_forward")
+	check(p.stats.health(&"legs") == 1.0, "healthy legs get away")
+	check(await until(func(): return not f.is_hostile(), 3.0), "and it will not follow far")
+	check(f._in_beat(f.global_position, f.leash + 0.5), "never leaving its area %s" % f.global_position)
+
+
+func test_polisher_cannot_reach_up() -> void:
+	var f := put_polisher(Vector3(21.5, 0, 9.5), Vector3(21.5, 0, 0))
+	await place(Vector3(21.5, 0.05, 3.2))
+	p.global_position = Vector3(21.5, 2.45, 5.5)
+	f._notice()
+	check(await until(func(): return not f.is_hostile(), 8.0), "loses interest in a robot on the crate")
+	check(p.stats.health(&"legs") == 1.0 and p.global_position.y > 2.0, "which stays safe up there")
+
+
+func test_polisher_shakes_off_riders() -> void:
+	put_polisher(Vector3(18, 0, 15.5), Vector3(18, 0, 0))
+	await place(Vector3(18, 2.2, 15.5))
+	check(await until(func(): return p.mode == Player.Mode.TUMBLING, 2.0), "throws the robot off its back")
+	await until(func(): return p.mode == Player.Mode.NORMAL, 3.0)
+	check(p.global_position.y < 0.3, "onto the floor")
+
+
+func test_polisher_hears_its_dock_being_used() -> void:
+	var f := put_polisher(Vector3(17, 0, 1.8), Vector3(0, 0, 1.8))
+	var old_home := p.home_socket
+	await place(Vector3(26, 0.05, 9), Vector3.RIGHT)
+	p.stats.battery = 30.0
+	await tap("plug")
+	check("owner" in level.get_node("Hud")._prompt.text, "prompt warns: %s" % level.get_node("Hud")._prompt.text)
+	await tap("fire")
+	check(await until(func(): return p.is_charging(), 1.5), "its dock charges the robot")
+	check(await until(func(): return f._is_alert(), 0.5), "but the noise brings the polisher")
+	check(await until(func(): return p.mode == Player.Mode.TUMBLING, 15.0), "which throws the robot out")
+	check(not p.is_charging() and p.stats.battery > 35.0, "after a little stolen charge (%.0f)" % p.stats.battery)
+	check(p.home_socket == old_home, "the robot would still wake at its own socket")
+
+
+func test_polisher_ignores_a_sleeping_robot() -> void:
+	var f := put_polisher(Vector3(17, 0, 15.5), Vector3(17, 0, 5))
+	await place(Vector3(17, 0.05, 8))
+	p.stats.battery = 0.01
+	await until(func(): return p.mode == Player.Mode.ASLEEP, 1.0)
+	f._go_home()
+	await seconds(2.0)
+	check(not f.is_hostile() and p.stats.health(&"legs") == 1.0, "a dormant robot is no threat to it")
+
+
 # --- The whole route ---------------------------------------------------------
 
 func hook_and_climb(target: Vector3, height: float) -> void:

@@ -12,6 +12,7 @@
 [ext_resource type="Script" path="res://scripts/progress.gd" id="10_progr"]
 [ext_resource type="Script" path="res://scripts/upgrade_pickup.gd" id="9_mgft1"]
 [ext_resource type="PackedScene" path="res://scenes/vending_robot.tscn" id="9_vend"]
+[ext_resource type="PackedScene" path="res://scenes/polisher_den.tscn" id="13_den"]
 
 [sub_resource type="Environment" id="Environment_88wuv"]
 background_mode = 1
@@ -300,6 +301,9 @@ script = ExtResource("1_ibrlr")
 size = Vector3(0.1, 8.5, 2)
 color = Color(0.33, 0.17, 0.1, 1)
 surface = &"rust"
+
+[node name="PolisherDen" parent="." instance=ExtResource("13_den")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 21.25, 0, 8.5)
 
 [node name="Upgrades" type="Node3D" parent="."]
 
