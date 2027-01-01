@@ -17,6 +17,11 @@ steps, metal handles and rails can be hooked, and the gap has to be swung across
 On the way, pick up the magnetic feet on the counter. Then walk into the gleaming chrome on the
 fridge, near the start, and keep walking up. Only chrome grips, and it uses charge.
 
+The clean floor beyond the island belongs to a floor polisher, and it guards its dock. You cannot
+fight it. Stay out of its headlight, hide behind things or in the cardboard box, climb the crate,
+or step aside when it revs up so it crashes and stuns itself. You can steal charge from its dock,
+but it hears the plug go in, and you will not wake up there.
+
 | Control | Action |
 | --- | --- |
 | WASD / mouse | Move / look |
@@ -65,6 +70,9 @@ plugging in afterwards, saves the repaired robot. Switching it off in the air dr
 | `scripts/robot_visual.gd` | How the robot looks, and its lights, which dim as the battery drains |
 | `scripts/camera_rig.gd` | Third-person camera |
 | `scripts/grey_block.gd` | Resizable building block, with its surface and whether it can be hooked |
+| `scripts/floor_polisher.gd` | The floor polisher. **Tune its speed, senses and damage at the top** |
+| `scripts/dock_socket.gd` | A socket that belongs to another robot. Charges, but you never wake up there |
+| `scenes/polisher_den.tscn` | The polisher, its dock, its rounds and the cover around them |
 | `scenes/kitchen.tscn` | The level |
 
 1 unit is 10 cm in the real world, so the robot is 1 unit tall. Movement is measured against
