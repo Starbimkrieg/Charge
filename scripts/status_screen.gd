@@ -99,6 +99,10 @@ func _show_part(id: StringName) -> void:
 	elif id == &"tail":
 		text += "\n\n[color=#9aa7b0]Cable[/color]\n%d cm long, winch pulls in %d cm" % [
 				roundi(player.stats.cable_length * 10.0), roundi(player.stats.retract_range * 10.0)]
+	for upgrade_id in player.stats.upgrades:
+		var upgrade: Upgrade = Upgrade.all[upgrade_id]
+		if upgrade.part == id:
+			text += "\n\n[color=#9aa7b0]Fitted: %s[/color]\n%s" % [upgrade.title, upgrade.how_to]
 	text += "\n\n[color=#9aa7b0]Right now[/color]\n" + player.stats.effect_of(id)
 	text += "\n\n[color=#9aa7b0]Damaged by[/color]\n" + part.weak_to
 	text += "\n\n[color=#9aa7b0]Latest damage[/color]"

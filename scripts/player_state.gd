@@ -4,6 +4,7 @@ extends Resource
 
 signal depleted
 signal part_hurt(part: BodyPart, amount: float)
+signal upgrade_unlocked(id: StringName)
 
 ## Broken legs and tail are patched up to this much when the robot wakes at a socket.
 const WAKE_MINIMUM := 30.0
@@ -24,6 +25,10 @@ const WAKE_MINIMUM := 30.0
 ## Charge per second while winching under load.
 @export var winch_drain := 2.5
 @export var throw_speed := 18.0
+
+@export_group("")
+## Ids of the upgrades the robot has. They are described in upgrade.gd.
+@export var upgrades: Array[StringName] = []
 
 var parts := {
 	&"optics": BodyPart.new(&"optics", "Optics", "Eyes and visor.", "Impacts, sparks", {&"impact": 1.0, &"shock": 1.0}),
@@ -69,6 +74,22 @@ func hurt(id: StringName, amount: float, kind: StringName, what: String) -> floa
 func patch_up_after_sleep() -> void:
 	for id in [&"legs", &"tail"]:
 		parts[id].health = maxf(parts[id].health, WAKE_MINIMUM)
+
+
+# --- Upgrades ----------------------------------------------------------------
+
+func has_upgrade(id: StringName) -> bool:
+	return id in upgrades
+
+
+func unlock(id: StringName) -> void:
+	if has_upgrade(id) or not Upgrade.all.has(id):
+		return
+	# A new array, because copies of this resource share the old one.
+	var more := upgrades.duplicate()
+	more.append(id)
+	upgrades = more
+	upgrade_unlocked.emit(id)
 
 
 # --- What damage does --------------------------------------------------------

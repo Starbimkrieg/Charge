@@ -4,6 +4,7 @@ extends Node3D
 
 const BODY := Color(0.72, 0.7, 0.64)
 const DARK := Color(0.2, 0.2, 0.22)
+const MAGNET := Color(0.45, 0.8, 1.0)
 const GLOW := Color(1.0, 0.72, 0.35)
 
 var player: Player
@@ -12,6 +13,8 @@ var _body: Node3D
 var _legs: Array[Node3D] = []
 var _arms: Array[Node3D] = []
 var _eyes: StandardMaterial3D
+var _soles: Array[MeshInstance3D] = []
+var _sole_glow: StandardMaterial3D
 var _lamp: OmniLight3D
 var _walk := 0.0
 var _squash := 0.0
@@ -35,6 +38,15 @@ func _ready() -> void:
 		_part(_body, Vector3(0.08, 0.09, 0.03), Vector3(x, 0.81, -0.215), GLOW).material_override = _eyes
 	for x in [-0.12, 0.12]:
 		_legs.append(_limb(Vector3(x, 0.28, 0), Vector3(0.12, 0.28, 0.14)))
+	# Only there once magnetic feet are fitted. They light up while they hold.
+	_sole_glow = StandardMaterial3D.new()
+	_sole_glow.albedo_color = MAGNET
+	_sole_glow.emission_enabled = true
+	_sole_glow.emission = MAGNET
+	for leg in _legs:
+		var sole := _part(leg, Vector3(0.17, 0.05, 0.22), Vector3(0, -0.255, -0.02), MAGNET)
+		sole.material_override = _sole_glow
+		_soles.append(sole)
 	for x in [-0.27, 0.27]:
 		_arms.append(_limb(Vector3(x, 0.58, 0), Vector3(0.09, 0.38, 0.1)))
 	_lamp = OmniLight3D.new()
@@ -52,6 +64,11 @@ func flicker() -> void:
 	_flicker = 0.45
 
 
+## Call after the player's `up` jumps to a new surface, so the robot rolls over instead of snapping.
+func roll_from(was: Transform3D) -> void:
+	global_transform = was
+
+
 func start_tumble(speed: Vector3) -> void:
 	_tumbling = true
 	_spin = clampf(speed.length() * 0.9, 2.0, 14.0)
@@ -67,6 +84,10 @@ func _process(delta: float) -> void:
 	if player == null:
 		return
 	_animate_lights()
+	transform = transform.interpolate_with(Transform3D.IDENTITY, 1.0 - exp(-16.0 * delta))
+	for sole in _soles:
+		sole.visible = player.stats.has_upgrade(&"magnetic_feet")
+	_sole_glow.emission_energy_multiplier = 3.0 if player.gripping else 0.25
 	_squash = move_toward(_squash, 0.0, delta * 1.6)
 	_body.scale = Vector3(1.0 + _squash * 0.4, 1.0 - _squash, 1.0 + _squash * 0.4)
 

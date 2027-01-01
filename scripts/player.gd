@@ -16,6 +16,9 @@ const CARRY_SPEED := 3.2
 const JUMP_SPEED := 8.6
 const CARRY_JUMP_SPEED := 6.0
 const SOCKET_RANGE := 2.4
+## Hopping off a wall: how fast, and how long before the magnets can grip again.
+const LET_GO_SPEED := 5.0
+const REGRIP_DELAY := 0.35
 
 ## Drops up to this height are free. A standing jump is about 1.6, so jumping never hurts.
 const SAFE_FALL := 2.0
@@ -41,10 +44,15 @@ var socket: Socket
 var aim_target := Vector3.ZERO
 ## Set while a menu has the mouse. The world keeps running.
 var hands_off := false
+## True while magnetic feet hold the robot to something, so `up` may not be world up.
+var gripping := false
 
 var _airborne := false
 var _fault := 0.0
 var _next_fault := 8.0
+var _regrip := 0.0
+## Fell asleep on a wall, so the drop still has to do its damage.
+var _dropping := false
 var _timer := 0.0
 var _from := Vector3.ZERO
 var _to := Vector3.ZERO
@@ -58,6 +66,7 @@ var _head_from := Vector3.ZERO
 func _ready() -> void:
 	stats = stats.duplicate() if stats else PlayerState.new()
 	stats.depleted.connect(_fall_asleep)
+	add_to_group("player")
 	tail.player = self
 	tail.stats = stats
 	camera.player = self
@@ -168,7 +177,8 @@ func wish_direction() -> Vector3:
 	if _fault > 0.0:
 		return Vector3.ZERO
 	var stick := Input.get_vector("move_left", "move_right", "move_back", "move_forward")
-	var forward := camera.flat_forward()
+	# The camera is still rolling for a moment after `up` changes, so flatten it.
+	var forward := camera.flat_forward().slide(up).normalized()
 	return (forward.cross(up) * stick.x + forward * stick.y).limit_length(1.0)
 
 
@@ -196,7 +206,9 @@ func _move(dt: float) -> void:
 
 	floor_snap_length = 0.15
 	if Input.is_action_just_pressed("jump"):
-		if grounded and not stats.legs_broken():
+		if gripping:
+			_let_go(up * LET_GO_SPEED)
+		elif grounded and not stats.legs_broken():
 			floor_snap_length = 0.0
 			velocity += up * ((CARRY_JUMP_SPEED if carrying else JUMP_SPEED) * sqrt(stats.jump_factor()) - rise)
 			Sfx.play("release")
@@ -218,9 +230,10 @@ func _move(dt: float) -> void:
 	var before := velocity
 	move_and_slide()
 	_push_props(before, wish)
+	_update_grip(dt, wish)
 	tail.after_move(dt)
 	_check_landing(before)
-	if mode == Mode.NORMAL:
+	if mode == Mode.NORMAL and not gripping:
 		_try_mantle(wish)
 
 
@@ -237,6 +250,109 @@ func _push_props(before: Vector3, wish: Vector3) -> void:
 			var pace := maxf(0.0, -wish.dot(n)) * 2.4 * stats.speed_factor()
 			impulse = maxf(impulse, (pace + body.linear_velocity.dot(n)) * body.mass)
 		body.apply_impulse(-n * impulse, (hit.get_position() - body.global_position) * 0.3)
+
+
+# --- Magnetic feet -----------------------------------------------------------
+
+func can_grip() -> bool:
+	return stats.has_upgrade(&"magnetic_feet") and not stats.legs_broken() and stats.battery > 0.0
+
+
+func _update_grip(dt: float, wish: Vector3) -> void:
+	_regrip = maxf(_regrip - dt, 0.0)
+	if gripping:
+		if not can_grip():
+			_let_go(Vector3.ZERO)
+			return
+		stats.spend(Upgrade.all[&"magnetic_feet"].cost * dt)
+		if mode != Mode.NORMAL:
+			return # That was the last of the charge.
+	elif not can_grip() or _regrip > 0.0 or tail.winching:
+		return
+	if _step_onto_wall(wish) or not gripping:
+		return
+	var under := tail._ray(attach_point(), attach_point() - up * 0.75, Tail.WORLD)
+	if _holds(under):
+		if under.normal.dot(up) < 0.999:
+			_stand_on(under) # Follow curves.
+	elif under.is_empty() and _step_around_edge():
+		pass
+	else:
+		_let_go(Vector3.ZERO)
+
+
+## Whether the robot can stay on this surface: chrome at any angle, or any ordinary floor.
+func _holds(hit: Dictionary) -> bool:
+	if hit.is_empty():
+		return false
+	return hit.normal.y > 0.7 or (hit.collider is GreyBlock and hit.collider.is_magnetic())
+
+
+## Walking into something chrome, or from a chrome wall back onto a floor.
+func _step_onto_wall(wish: Vector3) -> bool:
+	for i in get_slide_collision_count():
+		var n := get_slide_collision(i).get_normal()
+		if absf(n.dot(up)) > 0.5 or wish.dot(-n) < 0.3:
+			continue
+		var hit := tail._ray(attach_point(), attach_point() - n * 0.8, Tail.WORLD)
+		if _holds(hit) and _stand_on(hit):
+			return true
+	return false
+
+
+## Over an outside corner, such as from the front of a fridge onto its top.
+func _step_around_edge() -> bool:
+	var ahead := velocity.slide(up)
+	if ahead.length() < 0.1:
+		ahead = facing
+	ahead = ahead.normalized()
+	var below := global_position - up * 0.1
+	var hit := tail._ray(below + ahead * 0.15, below - ahead * 0.5, Tail.WORLD)
+	return _holds(hit) and _stand_on(hit)
+
+
+## Makes the surface at `hit` the new "down". False if the robot does not fit there.
+func _stand_on(hit: Dictionary) -> bool:
+	var n: Vector3 = hit.normal
+	var turn := Quaternion(up, n) if up.dot(n) > -0.999 else Quaternion(facing, PI)
+	var room := PhysicsShapeQueryParameters3D.new()
+	room.shape = $Shape.shape
+	room.transform = Transform3D(Basis(turn) * global_basis, hit.position + n * 0.56)
+	room.collision_mask = Tail.WORLD
+	if not get_world_3d().direct_space_state.intersect_shape(room, 1).is_empty():
+		return false
+	var was := robot.global_transform
+	var corner := up.dot(n) < 0.9
+	# Walking carries on around the corner. A fall just slides along the wall.
+	velocity = turn * velocity.slide(up) if is_on_floor() else velocity.slide(n)
+	facing = turn * facing
+	up = n
+	global_position = hit.position + n * 0.02
+	_align()
+	gripping = n.y <= 0.7
+	if gripping:
+		braced = true
+	if corner:
+		robot.roll_from(was)
+		Sfx.play("magnet")
+	return true
+
+
+func _let_go(push: Vector3) -> void:
+	if not gripping:
+		return
+	var was := robot.global_transform
+	var middle := attach_point()
+	gripping = false
+	_regrip = REGRIP_DELAY
+	# Turn around the middle of the body, so the robot does not end up inside the wall.
+	up = Vector3.UP
+	global_position = middle - up * 0.5
+	velocity += push
+	_airborne = false
+	_align()
+	robot.roll_from(was)
+	Sfx.play("release")
 
 
 # --- Falling -----------------------------------------------------------------
@@ -297,6 +413,7 @@ func _land(speed: float) -> void:
 func _start_tumble() -> void:
 	if mode == Mode.ASLEEP:
 		return
+	_let_go(Vector3.ZERO)
 	mode = Mode.TUMBLING
 	_timer = 0.0
 	if tail.state == Tail.State.CARRIED:
@@ -317,6 +434,9 @@ func _tumble(dt: float) -> void:
 		velocity = before.bounce(get_wall_normal()) * 0.35
 	tail.after_move(dt)
 	if mode == Mode.ASLEEP:
+		if _dropping and is_on_floor():
+			_dropping = false
+			_land(maxf(0.0, -before.dot(up)))
 		_timer += dt
 		if _timer > 3.0:
 			wake_at_socket()
@@ -396,7 +516,8 @@ func nearby_socket() -> Socket:
 		if dist < best_dist and (attach_point() - s.global_position).dot(s.global_basis.z) > 0.0:
 			best = s
 			best_dist = dist
-	return best if is_on_floor() else null
+	# The slam only works standing upright, so not from a wall.
+	return best if is_on_floor() and not gripping else null
 
 
 func _start_slam(target: Socket) -> void:
@@ -446,6 +567,10 @@ func _fall_asleep() -> void:
 		return
 	if tail.state == Tail.State.CARRIED:
 		tail.drop()
+	if gripping:
+		_let_go(Vector3.ZERO)
+		_dropping = true
+		braced = false
 	mode = Mode.ASLEEP
 	_timer = 0.0
 	robot.start_tumble(Vector3.ZERO)
