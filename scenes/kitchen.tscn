@@ -8,6 +8,8 @@
 [ext_resource type="Script" path="res://scripts/reticle.gd" id="6_umms5"]
 [ext_resource type="Script" path="res://scripts/hud.gd" id="7_ktc20"]
 [ext_resource type="Script" path="res://scripts/status_screen.gd" id="8_bs8bs"]
+[ext_resource type="Script" path="res://scripts/scrap_pile.gd" id="9_scrap"]
+[ext_resource type="Script" path="res://scripts/progress.gd" id="10_progr"]
 [ext_resource type="Script" path="res://scripts/upgrade_pickup.gd" id="9_mgft1"]
 [ext_resource type="PackedScene" path="res://scenes/vending_robot.tscn" id="9_vend"]
 
@@ -364,6 +366,51 @@ collision_mask = 7
 script = ExtResource("3_cwf2y")
 color = Color(0.9, 0.9, 0.86, 1)
 
+[node name="Scrap" type="Node3D" parent="." unique_id=871200100]
+
+[node name="FloorStart" type="Node3D" parent="Scrap" unique_id=871200101]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 5.5)
+script = ExtResource("9_scrap")
+amount = 6
+
+[node name="TowelRail" type="Node3D" parent="Scrap" unique_id=871200102]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, 0, 10.5)
+script = ExtResource("9_scrap")
+
+[node name="BehindTin" type="Node3D" parent="Scrap" unique_id=871200103]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0, 8.5)
+script = ExtResource("9_scrap")
+amount = 6
+
+[node name="LowDrawer" type="Node3D" parent="Scrap" unique_id=871200104]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.4, 3.6, -2.3)
+script = ExtResource("9_scrap")
+amount = 5
+
+[node name="HighDrawer" type="Node3D" parent="Scrap" unique_id=871200105]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.9, 6.4, -2.7)
+script = ExtResource("9_scrap")
+amount = 6
+
+[node name="BehindToaster" type="Node3D" parent="Scrap" unique_id=871200106]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.8, 9, -9.2)
+script = ExtResource("9_scrap")
+amount = 10
+
+[node name="BesideBooks" type="Node3D" parent="Scrap" unique_id=871200107]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, 9, -8)
+script = ExtResource("9_scrap")
+
+[node name="UnderTheGap" type="Node3D" parent="Scrap" unique_id=871200108]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.25, 0, -7)
+script = ExtResource("9_scrap")
+amount = 12
+
+[node name="Island" type="Node3D" parent="Scrap" unique_id=871200109]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 8.3, -4)
+script = ExtResource("9_scrap")
+amount = 15
+
 [node name="Light" type="Node3D" parent="." unique_id=1044789073]
 
 [node name="World" type="WorldEnvironment" parent="Light" unique_id=162303797]
@@ -394,3 +441,8 @@ reticle = NodePath("../Reticle")
 [node name="StatusScreen" type="CanvasLayer" parent="." unique_id=31652443 node_paths=PackedStringArray("player")]
 script = ExtResource("8_bs8bs")
 player = NodePath("../Player")
+
+[node name="Progress" type="Node" parent="." unique_id=871200120 node_paths=PackedStringArray("player", "hud")]
+script = ExtResource("10_progr")
+player = NodePath("../Player")
+hud = NodePath("../Hud")

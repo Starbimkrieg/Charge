@@ -2,6 +2,9 @@ class_name StatusScreen
 extends CanvasLayer
 ## Tab: a picture of the robot with the condition of every part. Hover for the details.
 
+## Seconds each piece of scrap takes to fit. Guess, needs playtesting.
+const REPAIR_TIME := 0.3
+
 @export var player: Player
 
 var _panel := PanelContainer.new()
@@ -10,6 +13,8 @@ var _title := Label.new()
 var _bar := ProgressBar.new()
 var _fill := StyleBoxFlat.new()
 var _details := RichTextLabel.new()
+var _repair := Label.new()
+var _wait := REPAIR_TIME
 
 
 func _ready() -> void:
@@ -54,6 +59,8 @@ func _ready() -> void:
 	_details.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_details.add_theme_font_size_override("normal_font_size", 16)
 	side.add_child(_details)
+	_repair.add_theme_font_size_override("font_size", 16)
+	side.add_child(_repair)
 
 
 func _input(event: InputEvent) -> void:
@@ -89,6 +96,19 @@ func _process(_delta: float) -> void:
 		_show_part(_diagram.selected)
 
 
+## Hold to repair the selected part, one piece of scrap at a time. The world keeps moving,
+## so it takes a safe spot.
+func _physics_process(dt: float) -> void:
+	if not visible or not Input.is_action_pressed("fire"):
+		_wait = REPAIR_TIME
+		return
+	_wait -= dt
+	if _wait <= 0.0 and player.repair_problem(_diagram.selected) == "":
+		player.stats.repair(_diagram.selected)
+		_wait = REPAIR_TIME
+		Sfx.play("repair")
+
+
 func _show_part(id: StringName) -> void:
 	var part: BodyPart = player.stats.parts[id]
 	_title.text = "%s   %d%%" % [part.title, ceili(part.health)]
@@ -113,3 +133,11 @@ func _show_part(id: StringName) -> void:
 	for hit in part.history:
 		text += "\n%s  [color=#e8735a]-%d[/color]" % [hit.what, maxi(1, roundi(hit.amount))]
 	_details.text = text
+	var problem := player.repair_problem(id)
+	var cost := player.stats.repair_cost(id)
+	_repair.text = "Scrap: %d\n" % player.stats.scrap
+	if problem == "":
+		_repair.text += "Hold left click to repair  (%d for all of it)" % cost
+	else:
+		_repair.text += problem + ("  (needs %d)" % cost if problem == "No scrap" else "")
+	_repair.modulate = Color(1.0, 0.74, 0.38) if problem == "" else Color(0.6, 0.65, 0.69)

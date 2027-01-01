@@ -15,6 +15,7 @@ func _ready() -> void:
 
 
 func _run() -> void:
+	SaveGame.path = "user://test_save.json"
 	var only := OS.get_cmdline_user_args()
 	for m in get_script().get_script_method_list():
 		var test: String = m.name
@@ -25,6 +26,7 @@ func _run() -> void:
 		await call(test)
 		for a in InputMap.get_actions():
 			Input.action_release(a)
+	SaveGame.erase()
 	print("\n%d checks, %d failed" % [checks, failures])
 	get_tree().quit(1 if failures else 0)
 
@@ -36,10 +38,13 @@ func check(ok: bool, what: String) -> void:
 	print("  ", "ok    " if ok else "FAIL  ", what)
 
 
-func _fresh() -> void:
+## Loads the level as if the game was just started, with or without the last save.
+func _fresh(keep_save := false) -> void:
 	if level:
 		level.queue_free()
 		await get_tree().process_frame
+	if not keep_save:
+		SaveGame.erase()
 	level = load("res://scenes/kitchen.tscn").instantiate()
 	add_child(level)
 	p = level.get_node("Player")
@@ -659,6 +664,179 @@ func test_mid_fall_throw() -> void:
 	t.throw_at(Vector3(7.5, 5, -10))
 	await until(func(): return p.is_on_floor() or p.mode == Player.Mode.TUMBLING, 3.0)
 	check(not p.last_landing.braced, "a miss still lands unbraced")
+
+
+# --- Scrap, repair and saving ------------------------------------------------
+
+func progress() -> Progress:
+	return level.get_node("Progress")
+
+
+func pile(pile_name: String) -> ScrapPile:
+	return level.get_node("Scrap/" + pile_name)
+
+
+## Opens the status screen on a part and holds the repair button.
+func hold_repair(id: StringName, time: float) -> void:
+	var screen: StatusScreen = level.get_node("StatusScreen")
+	await tap("status")
+	screen._diagram._select(id)
+	Input.action_press("fire")
+	await seconds(time)
+	Input.action_release("fire")
+	await tap("status")
+
+
+func test_scrap_is_picked_up_and_refills() -> void:
+	var heap := pile("FloorStart")
+	await place(heap.global_position + Vector3(0, 0.05, 2.5))
+	check(p.stats.scrap == 0 and heap.visible, "out of reach at first")
+	Input.action_press("move_forward")
+	await seconds(0.6)
+	Input.action_release("move_forward")
+	check(p.stats.scrap == heap.amount and not heap.visible, "walking over it picks it up (%d)" % p.stats.scrap)
+	heap._wait = 0.01
+	await seconds(0.3)
+	check(not heap.visible, "does not refill while the robot is close")
+	await place(heap.global_position + Vector3(11, 0.05, 1))
+	await seconds(0.1)
+	check(heap.visible, "but does once it is far away")
+
+
+func test_every_pile_can_be_collected() -> void:
+	for heap: ScrapPile in level.get_node("Scrap").get_children():
+		var before := p.stats.scrap
+		await place(heap.global_position + Vector3(0, 0.05, 0))
+		check(p.stats.scrap == before + heap.amount and p.is_on_floor(), "%s: %d" % [heap.name, heap.amount])
+
+
+func test_repair() -> void:
+	await place(Vector3(0, 0.05, 4))
+	p.stats.hurt(&"legs", 20.0, &"impact", "test")
+	await hold_repair(&"legs", 1.0)
+	check(p.stats.parts[&"legs"].health == 80.0, "no scrap, no repair")
+	p.stats.add_scrap(50)
+	var cost := p.stats.repair_cost(&"legs")
+	await hold_repair(&"legs", 0.75)
+	check(p.stats.parts[&"legs"].health == 88.0 and p.stats.scrap == 48, "repairs piece by piece while held (%d%%)" % p.stats.parts[&"legs"].health)
+	await hold_repair(&"legs", 3.0)
+	check(p.stats.parts[&"legs"].health == 100.0 and p.stats.scrap == 50 - cost, "stops when fixed, at the promised price (%d)" % cost)
+	p.stats.hurt(&"optics", 20.0, &"impact", "test")
+	Input.action_press("move_forward")
+	await seconds(0.3)
+	await hold_repair(&"optics", 0.8)
+	Input.action_release("move_forward")
+	check(p.stats.parts[&"optics"].health == 80.0, "not while walking")
+
+
+func test_broken_parts_need_a_socket() -> void:
+	p.stats.add_scrap(50)
+	p.stats.hurt(&"optics", 500.0, &"impact", "test")
+	await place(Vector3(0, 0.05, 4))
+	await hold_repair(&"optics", 0.8)
+	check(p.stats.parts[&"optics"].health == 0.0 and p.stats.scrap == 50, "cannot fix a broken part in the field")
+	await _fresh()
+	p.stats.add_scrap(50)
+	p.stats.hurt(&"optics", 500.0, &"impact", "test")
+	await hold_repair(&"optics", 0.8)
+	check(p.stats.parts[&"optics"].health > 0.0, "but can while plugged in")
+
+
+## The whole loop, with real falls, pickups, buttons and sockets.
+func test_hurt_collect_repair_quit_resume() -> void:
+	await drop_from(6.0, true)
+	await until(func(): return p.mode == Player.Mode.NORMAL, 4.0)
+	var hurt: float = p.stats.parts[&"hull"].health
+	check(hurt < 90.0, "a fall does damage (hull %.0f%%)" % hurt)
+	await place(pile("BesideBooks").global_position + Vector3(0, 0.05, 0))
+	await hold_repair(&"hull", 0.7)
+	var fixed: float = p.stats.parts[&"hull"].health
+	check(fixed > hurt and p.stats.scrap < 8, "scrap repairs it (%.0f%%, %d scrap left)" % [fixed, p.stats.scrap])
+	p.stats.unlock(&"magnetic_feet")
+	p.stats.cable_length += 2.0
+	# Plug into the counter socket.
+	await place(Vector3(1.5, 9.05, -8.6))
+	await tap("plug")
+	await tap("fire")
+	await seconds(1.0)
+	check(p.is_charging(), "plugs in at the counter")
+	var scrap := p.stats.scrap
+	await _fresh(true)
+	check(p.is_charging() and p.socket.name == "CounterSocket" and p.global_position.y > 8.9, "resumes at that socket")
+	check(is_equal_approx(p.stats.parts[&"hull"].health, fixed), "with the same hull")
+	check(p.stats.parts[&"hull"].history.size() == 1 and "not braced" in p.stats.parts[&"hull"].history[0].what, "and damage history")
+	check(p.stats.scrap == scrap and not pile("BesideBooks").visible and pile("Island").visible, "the same scrap, in hand and in the level")
+	check(p.stats.has_upgrade(&"magnetic_feet") and is_equal_approx(p.stats.cable_length, 8.0), "and upgrades")
+
+
+func test_only_sockets_save() -> void:
+	# Leave the socket first: unplugging saves too.
+	await place(Vector3(0, 0.05, 4))
+	await place(pile("FloorStart").global_position + Vector3(0, 0.05, 0))
+	check(p.stats.scrap > 0, "carrying scrap")
+	await _fresh(true)
+	check(p.stats.scrap == 0 and pile("FloorStart").visible, "quitting in the field goes back to the last socket")
+
+
+func test_dropped_scrap() -> void:
+	await place(Vector3(0, 0.05, 4))
+	p.stats.add_scrap(20)
+	p.stats.hurt(&"legs", 500.0, &"impact", "test")
+	p.stats.battery = 0.01
+	await seconds(0.5)
+	check(p.mode == Player.Mode.ASLEEP and p.stats.scrap == 0, "running out of charge drops all scrap")
+	await _fresh(true)
+	check(p.stats.battery > 0.0 and p.stats.health(&"legs") > 0.0, "quitting right then still wakes up alive")
+	check(p.stats.scrap == 0, "without the scrap")
+	await place(Vector3(0, 0.05, 4))
+	check(p.stats.scrap == 20, "which still lies where the robot fell")
+	progress().save()
+	await _fresh(true)
+	await place(Vector3(0, 0.05, 4))
+	check(p.stats.scrap == 20, "and can only be picked up once")
+
+
+func test_bad_save_is_kept_aside() -> void:
+	var file := FileAccess.open(SaveGame.path, FileAccess.WRITE)
+	file.store_string("{ not a save")
+	file.close()
+	await _fresh(true)
+	check(p.is_charging() and p.stats.scrap == 0, "starts fresh instead of crashing")
+	check(FileAccess.get_file_as_string(SaveGame.path + ".broken") == "{ not a save", "and keeps the broken file")
+	DirAccess.remove_absolute(SaveGame.path + ".broken")
+
+
+func test_everything_bought_and_found_is_saved() -> void:
+	var v := await wake_vendor()
+	p.stats.add_scrap(14 - p.stats.scrap)
+	check(v.buy(v.items[0], p.stats), "buys a battery cell")
+	p.stats.unlock(&"magnetic_feet")
+	# Plug into the real socket next to the robot.
+	await place(level.get_node("Sockets/IslandSocket").stand_point(Vector3.UP))
+	await tap("plug")
+	await tap("fire")
+	await seconds(1.0)
+	check(p.is_charging(), "plugs in on the island")
+	await _fresh(true)
+	v = level.get_node("Gap/VendingRobot")
+	check(p.socket.name == "IslandSocket" and p.stats.max_battery == 120.0 and p.stats.scrap == 0, "resumes with the bigger battery, paid for")
+	check(v.awake and v.stock_left(v.items[0]) == 0, "robot is still awake and sold out of it")
+	await steps(5)
+	check(p.stats.has_upgrade(&"magnetic_feet") and not level.has_node("Upgrades/MagneticFeet"), "magnets still fitted, pickup still gone")
+	p.stats.add_scrap(6)
+	check("6 scrap" in level.get_node("Hud")._info.text, "pickup message counts only the new scrap")
+
+
+func test_quitting_asleep_at_the_vendor_resumes_at_a_socket() -> void:
+	var v: VendingRobot = level.get_node("Gap/VendingRobot")
+	await place(v.port.stand_point(Vector3.UP))
+	p.stats.battery = 12.0
+	await tap("plug")
+	await tap("fire")
+	check(await until(func(): return p.mode == Player.Mode.ASLEEP, 3.0), "gives away its last charge")
+	await _fresh(true)
+	check(p.is_charging() and p.socket.name == "StartSocket", "resumes at the last live socket")
+	check((level.get_node("Gap/VendingRobot") as VendingRobot).port.received > 5.0, "and the robot keeps the charge it was given")
 
 
 # --- The whole route ---------------------------------------------------------
