@@ -74,6 +74,8 @@ func _input(event: InputEvent) -> void:
 
 
 func toggle() -> void:
+	if not visible and player.hands_off:
+		return # Another menu is open.
 	visible = not visible
 	player.hands_off = visible
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if visible else Input.MOUSE_MODE_CAPTURED

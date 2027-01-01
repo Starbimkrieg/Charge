@@ -684,3 +684,147 @@ func test_climb_to_the_counter_with_real_controls() -> void:
 	Input.action_release("move_right")
 	await hook_and_climb(Vector3(-4.7, 6.2, -2.6), 6.4)
 	await hook_and_climb(Vector3(-2.5, 8.9, -4.0), 9.0)
+
+
+# --- Vending robot -----------------------------------------------------------
+
+func press_key(code: Key) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.pressed = true
+	Input.parse_input_event(e)
+	await steps(2)
+
+
+func walk_to(target: Vector3, close := 0.25) -> bool:
+	Input.action_press("move_forward")
+	var there := await until(func():
+		p.camera.face(target - p.global_position)
+		return Vector2(target.x - p.global_position.x, target.z - p.global_position.z).length() < close, 4.0)
+	Input.action_release("move_forward")
+	await seconds(0.3)
+	return there
+
+
+func wake_vendor() -> VendingRobot:
+	var v: VendingRobot = level.get_node("Gap/VendingRobot")
+	await place(v.port.stand_point(Vector3.UP))
+	await tap("plug")
+	await tap("fire")
+	await until(func(): return v.awake, 6.0)
+	await until(func(): return t.state == Tail.State.STOWED, 2.0)
+	return v
+
+
+func test_vendor_whole_trip_with_real_controls() -> void:
+	# From the counter: swing over, give charge, wake the robot and buy something.
+	var v: VendingRobot = level.get_node("Gap/VendingRobot")
+	var hud: Hud = level.get_node("Hud")
+	await place(Vector3(5.6, 9.05, -6.3), Vector3.RIGHT)
+	await throw_with_controls(Vector3(9.15, 12.8, -6.3))
+	check(t.state == Tail.State.HOOKED, "hooks the swing rail")
+	p.camera.face(Vector3.RIGHT)
+	Input.action_press("move_forward")
+	await until(func(): return p.global_position.x > 11.2 and p.velocity.x > 0.0, 4.0)
+	await tap("jump")
+	await until(func(): return p.is_on_floor(), 2.0)
+	Input.action_release("move_forward")
+	check(p.global_position.y > 8.0, "lands on the island %s" % p.global_position)
+	await until(func(): return p.mode == Player.Mode.NORMAL and t.state == Tail.State.STOWED, 3.0)
+	check(await walk_to(v.port.stand_point(Vector3.UP)), "walks up to the robot %s" % p.global_position)
+	check("Dormant" in hud._prompt.text, "prompt says it is dormant: %s" % hud._prompt.text)
+	await tap("interact")
+	check(not v.shop.visible, "it will not trade while dormant")
+	await tap("plug")
+	check("give it your charge" in hud._prompt.text, "prompt offers to give charge: %s" % hud._prompt.text)
+	var before := p.stats.battery
+	await tap("fire")
+	check(await until(func(): return v.awake, 6.0), "wakes once it has been given enough")
+	var gave := before - p.stats.battery
+	check(gave > v.port.needed and gave < v.port.needed + 5.0, "at the player's own expense (%.0f)" % gave)
+	check(p.stats.scrap == v.wake_gift, "and hands over the scrap in its tray")
+	check(await until(func(): return t.state == Tail.State.STOWED, 2.0), "plug comes home by itself")
+	check("trade" in hud._prompt.text, "prompt offers a trade: %s" % hud._prompt.text)
+	await tap("interact")
+	check(v.shop.visible and p.hands_off, "F opens the shop")
+	var cable := p.stats.cable_length
+	await press_key(KEY_2)
+	check(p.stats.cable_length == cable + 1.0 and p.stats.scrap == 0, "2 buys a longer cable for scrap")
+	await tap("interact")
+	check(not v.shop.visible and not p.hands_off, "F closes it again")
+
+
+func test_vendor_charge_is_kept_between_visits() -> void:
+	var v: VendingRobot = level.get_node("Gap/VendingRobot")
+	await place(v.port.stand_point(Vector3.UP))
+	await tap("plug")
+	await tap("fire")
+	await seconds(1.4)
+	check(not p.is_charging(), "giving charge does not count as charging")
+	await tap("plug")
+	var given := v.port.received
+	check(given > 5.0 and not v.awake and t.state == Tail.State.CARRIED, "can stop half way (%.0f)" % given)
+	await seconds(0.5)
+	check(v.port.received == given, "and it keeps what it got")
+
+
+func test_vendor_can_drain_you_but_is_no_respawn() -> void:
+	var v: VendingRobot = level.get_node("Gap/VendingRobot")
+	await place(v.port.stand_point(Vector3.UP))
+	p.stats.battery = 12.0
+	await tap("plug")
+	await tap("fire")
+	check(await until(func(): return p.mode == Player.Mode.ASLEEP, 3.0), "giving too much puts the player to sleep")
+	check(not v.awake and v.port.received > 5.0, "without waking the robot (%.0f)" % v.port.received)
+	await seconds(3.3)
+	check(p.global_position.x < -14.0 and p.is_charging(), "wakes at the last live socket, charging")
+
+
+func test_vendor_trades_fairly() -> void:
+	var v := await wake_vendor()
+	var cell := v.items[0]
+	var legs := v.items[2]
+	p.stats.scrap = 100
+	check(not v.buy(legs, p.stats) and p.stats.scrap == 100, "will not sell legs to healthy legs")
+	p.stats.hurt(&"legs", 60.0, &"impact", "test")
+	check(v.buy(legs, p.stats) and p.stats.health(&"legs") == 1.0, "spare legs mend broken ones")
+	check(p.stats.scrap == 100 - legs.cost, "for the listed price")
+	check(v.buy(cell, p.stats) and p.stats.max_battery == 120.0, "a battery cell raises the maximum")
+	check(not v.buy(cell, p.stats) and v.refusal(cell, p.stats) == "Sold out", "and there is only one")
+	check(not v._samples[cell.id].visible, "its place in the window is empty")
+	p.stats.scrap = 1
+	p.stats.hurt(&"legs", 60.0, &"impact", "test")
+	check(not v.buy(legs, p.stats) and p.stats.scrap == 1, "no credit")
+	# Through JSON, the way a save file would.
+	var data: Dictionary = JSON.parse_string(JSON.stringify(v.save_state()))
+	await _fresh()
+	v = level.get_node("Gap/VendingRobot")
+	check(not v.awake and v.stock_left(v.items[0]) == 1, "a fresh level starts dormant and fully stocked")
+	v.load_state(data)
+	check(v.awake and v.stock_left(v.items[0]) == 0 and v.stock_left(v.items[2]) == 1, "saved state comes back")
+	check(p.stats.scrap == 0, "without paying the gift twice")
+
+
+func test_vendor_shop_screen() -> void:
+	var v := await wake_vendor()
+	var status: StatusScreen = level.get_node("StatusScreen")
+	await tap("interact")
+	await tap("status")
+	check(v.shop.visible and not status.visible and p.hands_off, "Tab does not open a second menu on top")
+	var row: Button = v.shop._rows[1]
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = row.get_global_transform_with_canvas() * (row.size * 0.5)
+	click.global_position = click.position
+	click.pressed = true
+	get_viewport().push_input(click, true)
+	await steps(2)
+	click = click.duplicate()
+	click.pressed = false
+	get_viewport().push_input(click, true)
+	await steps(2)
+	check(v.stock_left(v.items[1]) == 0 and p.stats.scrap == 0, "clicking a row buys it")
+	check(t.state == Tail.State.STOWED, "and the robot keeps its hands still")
+	p.camera.face(Vector3.BACK)
+	Input.action_press("move_forward")
+	check(await until(func(): return not v.shop.visible, 2.0) and not p.hands_off, "walking away closes it")
