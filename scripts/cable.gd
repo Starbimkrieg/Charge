@@ -1,6 +1,7 @@
 class_name Cable
 extends MeshInstance3D
-## The visible rope. Purely cosmetic: CablePath decides where the cable really runs.
+## The visible rope. CablePath decides where the cable really runs, but hazards damage what the
+## player can see, so they look at these points.
 
 const COUNT := 40
 const RADIUS := 0.045
@@ -13,8 +14,15 @@ const GRIP := 0.004
 const SINK_SPEED := 2.0
 ## A slack cable whose ends stay put settles over this many seconds, then lies still.
 const SETTLE_TIME := 1.0
+const RUBBER := Color(0.09, 0.09, 0.1)
+const COPPER := Color(0.95, 0.45, 0.16)
+## How many points to each side of the worst spot look frayed.
+const FRAY_SPREAD := 3.5
 
 var points := PackedVector3Array()
+## How worn the cable looks, 0 to 1, and the point where it is worst.
+var wear := 0.0
+var wear_at := COUNT / 2
 ## Last spot known to be outside solid things, per point. Points can never cross a wall,
 ## because each one is always traced from here.
 var _safe := PackedVector3Array()
@@ -38,7 +46,8 @@ func _ready() -> void:
 	mesh = _mesh
 	_query.collision_mask = Tail.WORLD
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.09, 0.09, 0.1)
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
 	mat.roughness = 0.55
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material_override = mat
@@ -276,7 +285,11 @@ func _process(_delta: float) -> void:
 	var side := Vector3.ZERO
 	var last_ring := PackedVector3Array()
 	var last_normals := PackedVector3Array()
+	var last_color := RUBBER
 	for i in COUNT:
+		var frayed := wear * maxf(0.0, 1.0 - absf(i - wear_at) / FRAY_SPREAD)
+		var color := RUBBER.lerp(COPPER, minf(frayed * 1.3, 1.0))
+		var thick := RADIUS * (1.0 - 0.6 * frayed)
 		var dir := points[mini(i + 1, COUNT - 1)] - points[maxi(i - 1, 0)]
 		dir = dir.normalized() if dir.length_squared() > 0.000001 else Vector3.UP
 		side = side - dir * side.dot(dir)
@@ -290,21 +303,31 @@ func _process(_delta: float) -> void:
 			var a := TAU * s / SIDES
 			var n := side * cos(a) + other * sin(a)
 			normals.append(n)
-			ring.append(points[i] + n * RADIUS)
+			ring.append(points[i] + n * thick)
 		if i > 0:
 			for s in SIDES:
 				var t := (s + 1) % SIDES
-				_vertex(last_ring[s], last_normals[s])
-				_vertex(ring[s], normals[s])
-				_vertex(ring[t], normals[t])
-				_vertex(last_ring[s], last_normals[s])
-				_vertex(ring[t], normals[t])
-				_vertex(last_ring[t], last_normals[t])
+				_vertex(last_ring[s], last_normals[s], last_color)
+				_vertex(ring[s], normals[s], color)
+				_vertex(ring[t], normals[t], color)
+				_vertex(last_ring[s], last_normals[s], last_color)
+				_vertex(ring[t], normals[t], color)
+				_vertex(last_ring[t], last_normals[t], last_color)
+		if i == wear_at:
+			# Loose strands stick out of the worst spot, more of them as it gets worse.
+			for s in int(wear * SIDES):
+				var out := (normals[s] + dir * (0.9 if s % 2 else -0.9)).normalized()
+				var across := normals[(s + 2) % SIDES] * 0.012
+				_vertex(points[i] - across, normals[s], COPPER)
+				_vertex(points[i] + across, normals[s], COPPER)
+				_vertex(points[i] + out * 0.16, normals[s], COPPER)
 		last_ring = ring
 		last_normals = normals
+		last_color = color
 	_mesh.surface_end()
 
 
-func _vertex(at: Vector3, normal: Vector3) -> void:
+func _vertex(at: Vector3, normal: Vector3, color: Color) -> void:
+	_mesh.surface_set_color(color)
 	_mesh.surface_set_normal(normal)
 	_mesh.surface_add_vertex(at)

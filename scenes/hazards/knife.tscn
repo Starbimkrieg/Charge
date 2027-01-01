@@ -1,0 +1,45 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/grey_block.gd" id="1_block"]
+[ext_resource type="Script" path="res://scripts/cable_hazard.gd" id="2_hazard"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_edge"]
+size = Vector3(3, 0.05, 0.04)
+
+[sub_resource type="StandardMaterial3D" id="Material_edge"]
+albedo_color = Color(0.95, 0.97, 1, 1)
+emission_enabled = true
+emission = Color(0.6, 0.72, 0.85, 1)
+emission_energy_multiplier = 0.5
+
+[node name="Knife" type="Node3D"]
+
+[node name="Blade" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 0)
+collision_mask = 0
+script = ExtResource("1_block")
+size = Vector3(3, 0.4, 0.12)
+color = Color(0.5, 0.53, 0.57, 1)
+hook = 2
+
+[node name="Handle" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.1, 0.2, 0)
+collision_mask = 0
+script = ExtResource("1_block")
+size = Vector3(1.2, 0.4, 0.3)
+color = Color(0.2, 0.13, 0.1, 1)
+
+[node name="EdgeShine" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
+mesh = SubResource("BoxMesh_edge")
+material_override = SubResource("Material_edge")
+
+[node name="Edge" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.41, 0)
+script = ExtResource("2_hazard")
+size = Vector3(3, 0.06, 0.12)
+kind = &"cut"
+what = "Cut on a knife"
+per_unit = 14.0
+when_taut = 45.0
+

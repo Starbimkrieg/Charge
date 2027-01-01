@@ -13,6 +13,14 @@ const WAKE_MINIMUM := 30.0
 const WAKE_BATTERY := 5.0
 ## Health that one piece of scrap repairs. Guess, needs playtesting: a ruined part costs 25.
 const SCRAP_HEALTH := 4.0
+## Joining a cut cable: what it costs, and how much cable is lost in the joint until the tail is
+## fully repaired. Guesses, need playtesting.
+const SPLICE_COST := 3
+const SPLICE_LOSS := 1.5
+## Splices never leave less cable than this.
+const SHORTEST_CABLE := 3.0
+## Below this much health the cable is frayed enough to wear out, and snap, under load.
+const FRAYED := 30.0
 ## Numbers that upgrades may raise. Only the increase is saved, so retuning them here still
 ## reaches old saves.
 const GROWABLE: Array[StringName] = [&"max_battery", &"cable_length", &"retract_range"]
@@ -35,6 +43,10 @@ const GROWABLE: Array[StringName] = [&"max_battery", &"cable_length", &"retract_
 @export var throw_speed := 18.0
 
 var scrap := 0
+## Cable lost to splices. Comes back when the tail is fully repaired.
+var cable_lost := 0.0
+## Where the plug lies while the cable is cut.
+var lost_head := Vector3.ZERO
 
 @export_group("")
 ## Ids of the upgrades the robot has. They are described in upgrade.gd.
@@ -80,10 +92,10 @@ func health(id: StringName) -> float:
 	return parts[id].ratio()
 
 
-func hurt(id: StringName, amount: float, kind: StringName, what: String) -> float:
+func hurt(id: StringName, amount: float, kind: StringName, what: String, ongoing := false) -> float:
 	# A ruined hull protects nothing behind it.
 	var exposed := damage_taken() if id != &"hull" else 1.0
-	var dealt: float = parts[id].hurt(amount * exposed, kind, what)
+	var dealt: float = parts[id].hurt(amount * exposed, kind, what, ongoing)
 	if dealt > 0.0:
 		part_hurt.emit(parts[id], dealt)
 	return dealt
@@ -91,8 +103,37 @@ func hurt(id: StringName, amount: float, kind: StringName, what: String) -> floa
 
 func patch_up_after_sleep() -> void:
 	battery = WAKE_BATTERY
+	if is_cable_cut():
+		splice()
 	for id in [&"legs", &"tail"]:
 		parts[id].health = maxf(parts[id].health, WAKE_MINIMUM)
+
+
+# --- The cable ---------------------------------------------------------------
+
+## A tail at zero health is a cut cable. There is no separate flag to keep in step.
+func is_cable_cut() -> bool:
+	return parts[&"tail"].health <= 0.0
+
+
+func is_frayed() -> bool:
+	return parts[&"tail"].health < FRAYED
+
+
+## Cable the robot really has: the full length, minus what splices cost.
+func usable_cable() -> float:
+	return cable_length - cable_lost
+
+
+## A crude joint: it works, but the cable is shorter and barely holds.
+func splice() -> void:
+	parts[&"tail"].health = WAKE_MINIMUM
+	cable_lost = clampf(cable_lost + SPLICE_LOSS, 0.0, maxf(cable_length - SHORTEST_CABLE, 0.0))
+
+
+## A worn cable charges slowly.
+func charge_factor() -> float:
+	return lerpf(0.4, 1.0, health(&"tail"))
 
 
 # --- Scrap and repair --------------------------------------------------------
@@ -149,7 +190,8 @@ func save_state() -> Dictionary:
 	var grown := {}
 	for stat in GROWABLE:
 		grown[stat] = get(stat) - _starting[stat]
-	return {"battery": battery, "scrap": scrap, "upgrades": upgrades.duplicate(), "parts": body, "grown": grown}
+	return {"battery": battery, "scrap": scrap, "upgrades": upgrades.duplicate(), "parts": body, "grown": grown,
+			"cable_lost": cable_lost, "lost_head": [lost_head.x, lost_head.y, lost_head.z]}
 
 
 ## Sets everything quietly: no signals, because nothing new happened.
@@ -168,6 +210,9 @@ func load_state(state: Dictionary) -> void:
 			var part: BodyPart = parts[StringName(id)]
 			part.health = clampf(state.parts[id].health, 0.0, 100.0)
 			part.history.assign(state.parts[id].history)
+	cable_lost = clampf(state.get("cable_lost", 0.0), 0.0, maxf(cable_length - SHORTEST_CABLE, 0.0))
+	var at: Array = state.get("lost_head", [0.0, 0.0, 0.0])
+	lost_head = Vector3(at[0], at[1], at[2])
 	if battery <= 0.0:
 		# The game was closed after running out of charge, before waking up.
 		patch_up_after_sleep()
@@ -209,6 +254,13 @@ func effect_of(id: StringName) -> String:
 				return "Cannot stand. The robot drags itself along the floor."
 			return "%d%% slower, jumps %d%% lower, braces worse." % [
 					roundi((1.0 - speed_factor()) * 100), roundi((1.0 - jump_factor()) * 100)]
+		&"tail":
+			if is_cable_cut():
+				return "Cut through. No charging, throwing or swinging until the plug is spliced back on. Costs %d scrap." % SPLICE_COST
+			var worn := "Charges %d%% slower." % roundi((1.0 - charge_factor()) * 100)
+			if cable_lost > 0.0:
+				worn += " Spliced: %d cm shorter until fully repaired." % roundi(cable_lost * 10.0)
+			return worn + " Frayed: swinging and winching can snap it." if is_frayed() else worn
 		&"optics":
 			return "Vision is %s." % ("failing" if health(id) < 0.3 else "cracked and glitching" if health(id) < 0.7 else "slightly distorted")
 		&"internals":
