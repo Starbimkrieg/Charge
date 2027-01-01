@@ -24,5 +24,5 @@ void fragment() {
 	ALBEDO = tint;
 	METALLIC = 0.85;
 	ROUGHNESS = 0.1;
-	EMISSION = tint * vec3(0.75, 0.9, 1.0) * (0.42 + bands * 1.1 + glint * 1.6);
+	EMISSION = tint * vec3(0.75, 0.9, 1.0) * (0.3 + bands * 1.1 + glint * 1.6);
 }

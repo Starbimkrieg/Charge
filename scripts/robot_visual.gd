@@ -6,6 +6,11 @@ const BODY := Color(0.72, 0.7, 0.64)
 const DARK := Color(0.2, 0.2, 0.22)
 const MAGNET := Color(0.45, 0.8, 1.0)
 const GLOW := Color(1.0, 0.72, 0.35)
+## What its light turns into when the battery is nearly empty.
+const EMBER := Color(1.0, 0.36, 0.12)
+## Lights on its back, where the camera can see them. Each one stands for an equal share of the battery.
+const CELLS := 4
+const BEAM_TILT := -0.12
 
 var player: Player
 
@@ -16,6 +21,8 @@ var _eyes: StandardMaterial3D
 var _soles: Array[MeshInstance3D] = []
 var _sole_glow: StandardMaterial3D
 var _lamp: OmniLight3D
+var _beam: SpotLight3D
+var _cells: Array[StandardMaterial3D] = []
 var _walk := 0.0
 var _squash := 0.0
 var _tumbling := false
@@ -51,9 +58,22 @@ func _ready() -> void:
 		_arms.append(_limb(Vector3(x, 0.58, 0), Vector3(0.09, 0.38, 0.1)))
 	_lamp = OmniLight3D.new()
 	_lamp.light_color = GLOW
-	_lamp.omni_range = 7.0
 	_lamp.position = Vector3(0, 1.0, -0.6)
 	add_child(_lamp)
+	# The head lamp sits on the body, so it swings around when the robot tumbles.
+	_beam = SpotLight3D.new()
+	_beam.spot_angle = 42.0
+	_beam.spot_angle_attenuation = 0.7
+	_beam.spot_attenuation = 0.8
+	_beam.shadow_enabled = true
+	_beam.position = Vector3(0, 0.84, -0.26)
+	_beam.rotation.x = BEAM_TILT
+	_body.add_child(_beam)
+	for i in CELLS:
+		var cell := _part(_body, Vector3(0.3, 0.045, 0.02), Vector3(0, 0.33 + i * 0.075, 0.175), DARK)
+		var mat: StandardMaterial3D = cell.material_override
+		mat.emission_enabled = true
+		_cells.append(mat)
 
 
 func squash(amount: float) -> void:
@@ -108,6 +128,8 @@ func _process(delta: float) -> void:
 	_body.position = _body.position.lerp(Vector3(0, 0.18, 0.45) if crawling else Vector3.ZERO, 1.0 - exp(-14.0 * delta))
 	var upright := _body.basis.orthonormalized().slerp(pose, 1.0 - exp(-12.0 * delta))
 	_body.basis = upright.scaled(_body.scale)
+	# Lying on its front, it lifts the lamp to keep looking ahead.
+	_beam.rotation.x = lerp_angle(_beam.rotation.x, 1.15 if crawling else BEAM_TILT, 1.0 - exp(-12.0 * delta))
 
 	var flat := player.velocity - player.up * player.velocity.dot(player.up)
 	var moving := clampf(flat.length() / Player.WALK_SPEED, 0.0, 1.0)
@@ -132,17 +154,34 @@ func _process(delta: float) -> void:
 		_arms[i].rotation.x = lerp_angle(_arms[i].rotation.x, arm, 1.0 - exp(-22.0 * delta))
 
 
+## How brightly it shines, from 0 to 1. Light means power: this follows the battery and nothing else.
+func power_level() -> float:
+	return 0.0 if player.mode == Player.Mode.ASLEEP else lerpf(0.1, 1.0, player.stats.battery_ratio())
+
+
 func _animate_lights() -> void:
-	# Light means power: the robot dims as its battery runs down.
 	var charge := player.stats.battery_ratio()
-	var level := 0.0 if player.mode == Player.Mode.ASLEEP else lerpf(0.12, 1.0, charge)
-	if charge < 0.2 and sin(Time.get_ticks_msec() * 0.02) > 0.7:
-		level *= 0.4
+	var level := power_level()
+	var time := Time.get_ticks_msec() * 0.001
+	# Nearly empty, it falters now and then. Kept slow and uneven: a fast strobe is hard on the eyes.
+	if charge < 0.2 and sin(time * 2.3) + sin(time * 3.7) > 1.3:
+		level *= 0.45
 	_flicker = maxf(_flicker - get_process_delta_time(), 0.0)
 	if _flicker > 0.0 and fmod(_flicker, 0.12) > 0.05:
 		level = 0.0
+	var color := EMBER.lerp(GLOW, smoothstep(0.0, 0.5, charge))
+	_eyes.emission = color
 	_eyes.emission_energy_multiplier = level * 4.0
+	_lamp.light_color = color
 	_lamp.light_energy = level * 1.1
+	_lamp.omni_range = lerpf(3.5, 7.0, level)
+	# The beam gets shorter as well as dimmer, so the dark closes in.
+	_beam.light_color = color
+	_beam.light_energy = level * 5.0
+	_beam.spot_range = lerpf(5.0, 20.0, level)
+	for i in CELLS:
+		_cells[i].emission = color
+		_cells[i].emission_energy_multiplier = clampf(charge * CELLS - i, 0.0, 1.0) * 2.5 if level > 0.0 else 0.0
 
 
 func _limb(at: Vector3, size: Vector3) -> Node3D:
